@@ -688,7 +688,7 @@ const { ipcRenderer, webFrame } = require('electron');
   function vigiarTier() {
     const mandar = (canal) => (e) => {
       let d; try { d = JSON.parse(e.detail); } catch { return; }
-      ipcRenderer.send(canal, { tier: String(d.tier || ''), nome: String(d.nome || '').slice(0, 40), sp: String(d.sp || '').slice(0, 40), nivel: d.nivel, shiny: !!d.shiny, local: localAtual() });
+      ipcRenderer.send(canal, { bicho: d.id, tier: String(d.tier || ''), nome: String(d.nome || '').slice(0, 40), sp: String(d.sp || '').slice(0, 40), nivel: d.nivel, shiny: !!d.shiny, local: localAtual() });
     };
     document.addEventListener('pokedeck:tierVisto', mandar('game:tierVisto'));
     document.addEventListener('pokedeck:tierPego', mandar('game:tierPego'));
@@ -747,6 +747,26 @@ const { ipcRenderer, webFrame } = require('electron');
       };
       aplicar();
     })();
+    // Conta fora da tela não desenha quadros, mas a página não fica "escondida" (o PokeDeck desliga isso pra caçada não
+    // parar). Aí o jogo segue criando golpes, números e bolas que não andam, e tudo aparece de uma vez na volta. Aqui
+    // ele é avisado que não está desenhando, do mesmo jeito que o próprio jogo faz com a aba escondida.
+    let ultimoQuadro = performance.now();
+    const PARADAS = Symbol.for('pokedeck.paradas');
+    const paradas = window[PARADAS] || (window[PARADAS] = { cenas: new Set(), segura: false }); // `segura`: durante o print do álbum (foto.js)
+    (function quadro() {
+      ultimoQuadro = performance.now();
+      if (!paradas.segura) for (const c of paradas.cenas) {
+        paradas.cenas.delete(c);
+        try { c.rendering = true; if (c.isCanvasBackingWiped && c.isCanvasBackingWiped()) c.recoverBakedTextures(); } catch {}
+      }
+      requestAnimationFrame(quadro);
+    })();
+    setInterval(() => {
+      const c = window[Symbol.for('pokedeck.mapa.cena')];
+      if (!c || c.rendering !== true || performance.now() - ultimoQuadro < 800) return;
+      paradas.cenas.add(c);
+      try { c.rendering = false; c.pendingFloats.clear(); } catch {}
+    }, 200);
   }
   async function iniciarCamera() {
     webFrame.executeJavaScript('(' + cameraGancho.toString() + ')()').catch(() => {});

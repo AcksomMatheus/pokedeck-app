@@ -12,6 +12,7 @@ const { spawn } = require('child_process');
 const tipos = require('./tipos');
 const { criarExtensoes } = require('./extensoes');
 const { criarAlbum } = require('./album');
+const foto = require('./foto');
 const { criarCapturas } = require('./capturas');
 const { criarMetas } = require('./metas');
 const { criarMini, arrumar: arrumarMini } = require('./mini');
@@ -922,15 +923,31 @@ async function inicialDaMeta(m, serve) {
 // 📸 Print da conta pro álbum de raros. O Electron só fotografa página que está numa janela aberta: a conta que está no
 // fundo entra por um instante numa janela invisível, fora da tela, e sai em seguida (funciona com o app na bandeja). Com a 🔋 ligada não há mapa pra fotografar, então
 // ela é desligada durante o print; na conta que está na tela isso pisca, e por isso lá só vale pra shiny e Tier A ou S.
-// Volta null quando não dá (página caída, verificação do Cloudflare, janela que não desenha): o álbum usa a figura.
+// O print é recortado em volta do pokémon (apareceu) ou do cartão de captura do jogo (foto.js).
+// Volta null quando não dá (o pokémon já sumiu, mapa carregando, página caída, verificação do Cloudflare, janela que não desenha): o álbum usa a figura.
 const fotografando = new Set();
 let filaFotos = Promise.resolve();
-function fotografar(id, raro) {
-  const vez = filaFotos.then(() => fotografarAgora(id, raro));
+function fotografar(id, raro, momento, alvo) {
+  const vez = filaFotos.then(() => fotografarAgora(id, raro, momento, alvo));
   filaFotos = vez.catch(() => {});
   return vez;
 }
-async function fotografarAgora(id, raro) {
+// A captura sai no cartão "X capturado!" do jogo, que demora alguns segundos (as bolas entram em fila) e some logo.
+let cartoes = 0;
+async function esperarCartao(id, d) {
+  const v = views.get(id), chave = `c${++cartoes}`;
+  if (!v || v.webContents.isDestroyed() || !isGame(v.webContents.getURL())) return null;
+  return (await foto.esperarCartao(v.webContents, chave, d.sp, d.nome, 25000)) ? chave : null;
+}
+// Numa janela invisível o Chromium quase não desenha quadros, e o mapa ficaria parado. Pedir um print de 1 pixel faz ele
+// desenhar um quadro de verdade; repetindo, a página anda normal enquanto o print é preparado.
+async function bombear(wc, segue) {
+  while (segue() && !wc.isDestroyed()) {
+    await Promise.race([wc.capturePage({ x: 0, y: 0, width: 1, height: 1 }).catch(() => {}), new Promise((r) => setTimeout(r, 500))]);
+    await new Promise((r) => setTimeout(r, 15));
+  }
+}
+async function fotografarAgora(id, raro, momento, alvo) {
   const a = account(id), v = views.get(id);
   if (!a || !v || !win || win.isDestroyed() || v.webContents.isDestroyed() || !isGame(v.webContents.getURL()) || desafio.has(id)) return null;
   const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -943,18 +960,27 @@ async function fotografarAgora(id, raro) {
       fotografando.add(id);
       if (!temLugar) {
         const { width, height } = gameRect || { width: 1280, height: 720 };
+        await Promise.race([foto.segurar(v.webContents), dorme(1000)]);
+        if (v.webContents.isDestroyed()) return null;
         estudio = new BaseWindow({ show: false, x: -20000, y: -20000, width, height, frame: false, focusable: false, skipTaskbar: true, opacity: 0, title: 'PokeDeck' });
         estudio.setIgnoreMouseEvents(true);
         estudio.contentView.addChildView(v);
         v.setBounds({ x: 0, y: 0, width, height });
         estudio.showInactive();
+        bombear(v.webContents, () => !!estudio && !estudio.isDestroyed() && estudio.contentView.children.includes(v));
       }
       aplicarFundo(id);
-      await dorme(comEco ? 1500 : 700); // o mapa volta a ser desenhado
+      await dorme(comEco ? 800 : 300); // o mapa volta a ser desenhado
       if (v.webContents.isDestroyed()) return null;
     }
-    return await Promise.race([v.webContents.capturePage(), dorme(5000).then(() => null)]);
+    const wc = v.webContents, limite = (p, ms) => Promise.race([p, dorme(ms).then(() => null)]);
+    const r = await limite(foto.preparar(wc, { momento, bicho: momento === 'visto' ? alvo : null, chave: momento === 'pego' ? alvo : null, limpar: !!estudio, prazo: 4000 }), 9000);
+    if (!r || wc.isDestroyed()) return null;
+    await dorme(250); // o quadro novo chega na janela
+    const z = wc.getZoomFactor();
+    return await limite(wc.capturePage({ x: Math.round(r.x * z), y: Math.round(r.y * z), width: Math.round(r.width * z), height: Math.round(r.height * z) }), 5000);
   } finally {
+    if (!v.webContents.isDestroyed()) foto.desfazer(v.webContents).catch(() => {});
     fotografando.delete(id);
     // Se você abriu a conta no meio do print, ela já foi pra janela certa e não está mais aqui.
     if (estudio) { if (estudio.contentView.children.includes(v)) estudio.contentView.removeChildView(v); estudio.destroy(); }
@@ -1204,7 +1230,7 @@ app.whenReady().then(() => {
   setupIpc();
   setupIpcAtualizacao();
   album = criarAlbum({
-    ipcMain, readJson, writeJson, pasta: dataFile('album'), tierVale, minimo: () => config.album, conta: account, nomeDaEspecie, fotografar,
+    ipcMain, readJson, writeJson, pasta: dataFile('album'), tierVale, minimo: () => config.album, conta: account, nomeDaEspecie, fotografar, esperarCartao,
     especieDoNome: (n) => { nomeDaEspecie(''); const e = [...nomesEspecies].find(([, nome]) => nome.toLowerCase() === n.toLowerCase()); return e && e[0]; },
     copiar: (arq) => copiarImagem(nativeImage.createFromPath(arq)),
     mostrar: (arq, pasta) => { if (arq) shell.showItemInFolder(arq); else shell.openPath(pasta); },

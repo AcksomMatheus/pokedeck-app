@@ -6,7 +6,7 @@ let alEscolhendo = false;        // escolhendo várias pra excluir
 const alEscolhidos = new Set();  // ids marcados
 const alMinis = new Map(); // "<id>|<momento>" -> miniatura já lida
 
-const alMomento = (x) => ((x.fotos || []).includes('visto') ? 'visto' : (x.fotos || []).includes('pego') ? 'pego' : null);
+const alMomento = (x) => ((x.fotos || []).includes('pego') ? 'pego' : (x.fotos || []).includes('visto') ? 'visto' : null);
 const alFigura = (x) => (x.sp ? `<img class="al-sprite" src="${esc(alSprite(x.sp))}" alt="">` : '<span class="ball"></span>');
 const alConta = (x) => (state.accounts.find((a) => a.id === x.contaId) || { name: x.conta }).name; // o nome de agora, se ela mudou
 const alTier = (x) => (!x.tier ? '' : `<span class="al-tier t-${esc(x.tier)}">${esc(x.tier)}</span>`);

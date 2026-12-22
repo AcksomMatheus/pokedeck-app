@@ -12,7 +12,7 @@ const REPETIDO_MS = 60 * 1000;      // a reconexão manda a lista de selvagens d
 const ESPERA_CAPTURA_MS = 4000;     // o jogo manda o resultado antes da animação da bola
 const ID = /^[a-z0-9]{6,20}$/, MOMENTOS = ['visto', 'pego'];
 
-function criarAlbum({ ipcMain, readJson, writeJson, pasta, tierVale, minimo, nomeDaEspecie, especieDoNome, fotografar, copiar, mostrar, avisar, conta }) {
+function criarAlbum({ ipcMain, readJson, writeJson, pasta, tierVale, minimo, nomeDaEspecie, especieDoNome, fotografar, esperarCartao, copiar, mostrar, avisar, conta }) {
   let itens = readJson('album.json', { itens: [] }).itens;
   itens = Array.isArray(itens) ? itens.filter((x) => x && ID.test(x.id) && (ORDEM.includes(x.tier) || x.shiny)) : [];
   const salvar = () => writeJson('album.json', { itens });
@@ -41,9 +41,10 @@ function criarAlbum({ ipcMain, readJson, writeJson, pasta, tierVale, minimo, nom
   const mesmo = (x, d) => x.contaId === d.contaId && (x.tier === d.tier || !x.tier || !d.tier) && x.shiny === d.shiny && x.nivel === d.nivel && (x.sp && d.sp ? x.sp === d.sp : x.nome.toLowerCase() === d.nome.toLowerCase());
   const ultimo = (vale) => { for (let i = itens.length - 1; i >= 0; i--) if (vale(itens[i])) return itens[i]; return null; };
 
-  async function foto(item, momento) {
+  // `alvo`: o id do pokémon no mapa (apareceu) ou o cartão guardado na página (captura).
+  async function foto(item, momento, alvo) {
     let img = null;
-    try { img = await fotografar(item.contaId, item); } catch {}
+    try { img = await fotografar(item.contaId, item, momento, alvo); } catch {}
     if (!img || img.isEmpty() || !itens.includes(item)) return; // sem print o registro fica, com a figura do pokémon
     try {
       const largo = (max) => (img.getSize().width > max ? img.resize({ width: max, quality: 'better' }) : img);
@@ -65,15 +66,17 @@ function criarAlbum({ ipcMain, readJson, writeJson, pasta, tierVale, minimo, nom
   function visto(id, s) {
     const d = ler(id, s), agora = Date.now();
     if (!d || ultimo((x) => x.visto && agora - x.visto < REPETIDO_MS && mesmo(x, d))) return;
-    foto(guardar(d, 'visto', agora), 'visto');
+    foto(guardar(d, 'visto', agora), 'visto', s.bicho);
   }
   function pego(id, s) {
     const d = ler(id, s), agora = Date.now();
     if (!d) return;
-    setTimeout(() => {
+    const cartao = esperarCartao(id, d).catch(() => null);
+    setTimeout(async () => {
       let item = ultimo((x) => x.visto && !x.pego && agora - x.visto < JUNTAR_MS && mesmo(x, d));
       if (item) { item.pego = agora; mudou(); } else item = guardar(d, 'pego', agora);
-      foto(item, 'pego');
+      const chave = await cartao;
+      if (chave) foto(item, 'pego', chave); // sem o cartão do jogo, a captura fica com a figura do pokémon
     }, ESPERA_CAPTURA_MS);
   }
 
