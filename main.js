@@ -73,7 +73,7 @@ const DEFAULT_CONFIG = {
   selected: 'a1',
   bandeja: true,          // fechar a janela esconde na bandeja (o jogo continua)
   iniciarComPC: false,
-  avisos: { nivel: true, shiny: true, tierS: true, tierPego: true, tierMin: 'A', caiu: true, semXp: true, travou: true }, // tierS: avisar quando aparece (nome antigo, de quando só valia o S); tierPego: quando captura; tierMin: desse tier pra cima
+  avisos: { nivel: true, shiny: true, tierS: true, tierPego: true, tierMin: 'A', tierMinPego: 'A', caiu: true, semXp: true, travou: true }, // tierS: avisar quando aparece (nome antigo, de quando só valia o S); tierPego: quando captura; tierMin e tierMinPego: o tier mínimo de cada um
   principal: null,        // id da conta principal (★): fica em primeiro e abre selecionada
   grade: false,           // tela dividida entre todas as contas
   zoomGrade: 0.67,        // zoom das contas na tela dividida
@@ -744,7 +744,7 @@ function onShiny(id, s) {
 // Ajustes pra cima. A página já não repete o mesmo selvagem; aqui ainda segura o mesmo pokémon (conta, espécie,
 // nível e tier) por 1 min, porque a reconexão manda a lista de novo com ids novos.
 const TIERS_AVISO = ['C', 'B', 'A', 'S']; // do pior pro melhor
-const tierVale = (t) => TIERS_AVISO.includes(t) && TIERS_AVISO.indexOf(t) >= TIERS_AVISO.indexOf(config.avisos.tierMin);
+const tierVale = (t, min) => TIERS_AVISO.includes(t) && TIERS_AVISO.indexOf(t) >= TIERS_AVISO.indexOf(min);
 const ultimosTier = new Map(), shinyJaAvisado = new Map();
 let nomesEspecies = null;
 function nomeDaEspecie(sp) {
@@ -755,7 +755,7 @@ const detalheTier = (s) => `${s.shiny ? '✦ ' : ''}${String(s.nome || '').trim(
 const emLocal = (s) => (s.local ? ` em ${String(s.local).slice(0, 80)}` : '');
 function onTierVisto(id, s) {
   const a = account(id);
-  if (!a || !s || !config.avisos.tierS || !tierVale(s.tier)) return;
+  if (!a || !s || !config.avisos.tierS || !tierVale(s.tier, config.avisos.tierMin)) return;
   const qual = detalheTier(s), k = `${id}|${s.tier}|${qual}`, agora = Date.now();
   if (agora - (ultimosTier.get(k) || 0) < 60000) return;
   for (const [x, em] of ultimosTier) if (agora - em >= 60000) ultimosTier.delete(x);
@@ -764,7 +764,7 @@ function onTierVisto(id, s) {
 }
 function onTierPego(id, s) {
   const a = account(id);
-  if (!a || !s || !config.avisos.tierPego || !tierVale(s.tier)) return;
+  if (!a || !s || !config.avisos.tierPego || !tierVale(s.tier, config.avisos.tierMinPego)) return;
   if (s.shiny) shinyJaAvisado.set(id, Date.now());
   // O jogo manda o resultado antes da animação da bola: espera um pouco pra não estragar a surpresa.
   setTimeout(() => notify(`★ ${a.name} capturou um Tier ${s.tier}!`, `${detalheTier(s)}${emLocal(s)}.`), 4000);
@@ -909,7 +909,7 @@ function setupIpc() {
       if ('iniciarComPC' in s) { config.iniciarComPC = !!s.iniciarComPC; try { app.setLoginItemSettings({ openAtLogin: config.iniciarComPC, args: ['--escondido'] }); } catch {} }
       if (s.avisos && typeof s.avisos === 'object') {
         for (const k of ['nivel', 'shiny', 'tierS', 'tierPego', 'caiu', 'semXp', 'travou']) if (k in s.avisos) config.avisos[k] = !!s.avisos[k];
-        if (TIERS_AVISO.includes(s.avisos.tierMin)) config.avisos.tierMin = s.avisos.tierMin;
+        for (const k of ['tierMin', 'tierMinPego']) if (TIERS_AVISO.includes(s.avisos[k])) config.avisos[k] = s.avisos[k];
       }
       if ('camera' in s) mudarCamera(s.camera);
       if ('tiposNoJogo' in s) { config.tiposNoJogo = !!s.tiposNoJogo; for (const v of views.values()) if (!v.webContents.isDestroyed()) v.webContents.send('deck:tiposNoJogo', config.tiposNoJogo); }
@@ -973,8 +973,10 @@ function fixarPrincipal() {
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.whenReady().then(() => {
   config = readJson('pokedeck.json', DEFAULT_CONFIG);
+  // Até a 0.7.7 o tier era um só pros dois avisos: quem já escolheu fica com ele nos dois.
+  if (config.avisos && config.avisos.tierMin && !config.avisos.tierMinPego) config.avisos.tierMinPego = config.avisos.tierMin;
   config.avisos = { ...DEFAULT_CONFIG.avisos, ...(config.avisos || {}) };
-  if (!TIERS_AVISO.includes(config.avisos.tierMin)) config.avisos.tierMin = DEFAULT_CONFIG.avisos.tierMin;
+  for (const k of ['tierMin', 'tierMinPego']) if (!TIERS_AVISO.includes(config.avisos[k])) config.avisos[k] = DEFAULT_CONFIG.avisos[k];
   delete config.avisos.recorde; // o aviso de recorde novo saiu na 0.1.1
   config.vigia = { ...DEFAULT_CONFIG.vigia, ...(config.vigia || {}) };
   config.economia = { ...DEFAULT_CONFIG.economia, ...(config.economia || {}) };

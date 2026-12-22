@@ -503,6 +503,7 @@ window.deck.on('deck:update', (u) => { if (upd.instalarAoBaixar && u.fase === 'e
 window.deck.invoke('deck:update').then((u) => { upd = u; renderUpd(); });
 
 // ---------- Ajustes ----------
+const OPCOES_TIER = [['', 'Desligado'], ['S', 'Só Tier S'], ['A', 'Tier A ou melhor'], ['B', 'Tier B ou melhor'], ['C', 'Tier C ou melhor']];
 function renderAjustes() {
   const sw = (id, on, t, d) => `<div class="item"><div class="grow"><b>${t}</b><small>${d}</small></div><label class="switch"><input type="checkbox" id="${id}"${on ? ' checked' : ''}><span></span></label></div>`;
   const sel = (id, atual, opcoes, t, d) => `<div class="item"><div class="grow"><b>${t}</b><small>${d}</small></div><select id="${id}">${opcoes.map(([v, txt]) => `<option value="${v}"${String(atual) === String(v) ? ' selected' : ''}>${txt}</option>`).join('')}</select></div>`;
@@ -511,9 +512,8 @@ function renderAjustes() {
     sw('aj-pc', state.iniciarComPC, 'Abrir junto com o Windows', 'Abre escondido na bandeja, já com as contas caçando.'),
     sw('aj-nivel', state.avisos.nivel, 'Avisar quando subir de nível', 'Uma notificação do Windows com o nível novo.'),
     sw('aj-shiny', state.avisos.shiny, 'Avisar quando capturar um shiny', 'Só os shinys que as suas contas pegam, não os que outras pessoas do servidor pegam.'),
-    sel('aj-tiermin', state.avisos.tierMin || 'A', [['S', 'Só Tier S'], ['A', 'Tier A ou melhor'], ['B', 'Tier B ou melhor'], ['C', 'Tier C ou melhor']], '★ Avisar pokémon raro a partir de', 'Vale pros dois avisos abaixo, em todas as contas. No jogo o S é 1 em 4.096, o A 1 em 256, o B 1 em 16 e o C 1 em 4: com B ou C o aviso toca muito.'),
-    sw('aj-tiers', state.avisos.tierS !== false, '★ Avisar quando aparecer', 'Notificação do Windows com som quando um selvagem desse tier entra na tela da caçada de uma das suas contas.'),
-    sw('aj-tierpego', state.avisos.tierPego !== false, '★ Avisar quando capturar', 'Notificação do Windows com som quando uma das suas contas captura um pokémon desse tier.'),
+    sel('aj-tiervisto', state.avisos.tierS === false ? '' : state.avisos.tierMin || 'A', OPCOES_TIER, '★ Avisar quando aparecer', 'Notificação do Windows com som quando um selvagem desse tier entra na tela da caçada de uma das suas contas. No jogo o S é 1 em 4.096, o A 1 em 256, o B 1 em 16 e o C 1 em 4: com B ou C o aviso toca muito.'),
+    sel('aj-tierpego', state.avisos.tierPego === false ? '' : state.avisos.tierMinPego || 'A', OPCOES_TIER, '★ Avisar quando capturar', 'Notificação do Windows com som quando uma das suas contas captura um pokémon desse tier. A escolha é separada da de cima.'),
     sw('aj-caiu', state.avisos.caiu, 'Avisar se uma conta sair do jogo', 'Se a página da conta ficar 2 min sem mostrar o jogo.'),
     '<h2 class="sec">Mapa</h2>',
     (() => { const pct = Math.round((1 / (state.camera || 1) - 1) * 100); return `<div class="item"><div class="grow"><b>🔭 Câmera do mapa: <span id="aj-camera-txt">${pct ? pct + '% mais longe' : 'normal'}</span></b><small>Arraste, ou gire a rodinha do mouse em cima do mapa, pra afastar a câmera em todas as contas, de 0 (normal) a 100% mais longe (o dobro de mapa pra cada lado). Só muda o desenho na tela. Os nomes e as barras de vida ficam menores.</small></div><input type="range" class="range" id="aj-camera" min="0" max="100" step="5" value="${pct}"></div>`; })(),
@@ -543,9 +543,9 @@ function renderAjustes() {
   on('#aj-pc', (v) => act('deck:settings', { iniciarComPC: v }));
   on('#aj-nivel', (v) => act('deck:settings', { avisos: { nivel: v } }));
   on('#aj-shiny', (v) => act('deck:settings', { avisos: { shiny: v } }));
-  on('#aj-tiers', (v) => act('deck:settings', { avisos: { tierS: v } }));
-  on('#aj-tierpego', (v) => act('deck:settings', { avisos: { tierPego: v } }));
-  $('#aj-tiermin').addEventListener('change', (e) => act('deck:settings', { avisos: { tierMin: e.target.value } }));
+  // Desligado só apaga o aviso; o tier escolhido antes continua guardado.
+  $('#aj-tiervisto').addEventListener('change', (e) => act('deck:settings', { avisos: e.target.value ? { tierS: true, tierMin: e.target.value } : { tierS: false } }));
+  $('#aj-tierpego').addEventListener('change', (e) => act('deck:settings', { avisos: e.target.value ? { tierPego: true, tierMinPego: e.target.value } : { tierPego: false } }));
   on('#aj-caiu', (v) => act('deck:settings', { avisos: { caiu: v } }));
   on('#aj-tipos', (v) => act('deck:settings', { tiposNoJogo: v }));
   on('#aj-recon', (v) => act('deck:settings', { vigia: { reconectar: v } }));
