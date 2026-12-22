@@ -11,6 +11,7 @@ const fs = require('fs');
 const { spawn } = require('child_process');
 const tipos = require('./tipos');
 const { criarExtensoes } = require('./extensoes');
+const { criarAlbum } = require('./album');
 const { criarCapturas } = require('./capturas');
 const { criarMetas } = require('./metas');
 
@@ -82,6 +83,7 @@ const DEFAULT_CONFIG = {
   gradeModo: 'igual',     // tela dividida: 'igual' (grade) ou 'destaque' (uma grande e as outras no canto)
   vigia: { semXpMin: 10, reabrirTravada: true, reconectar: true }, // semXpMin 0 = desligado
   economia: { fundoSemSom: true, fundoSemAnimacao: true, limiteMb: 0, ecoFundo: false, tamanho: 'medio', otimizarMb: 1200, otimizarHoras: 3 }, // otimizar: 🧹 limpar a memória da conta (limite em MB e a cada X horas; 0 = desligado); limiteMb: antigo, não é mais usado // tamanho: dos painéis da 🔋 (pequeno/medio/grande) // ecoFundo: Economia de energia nas contas que não estão na tela // limiteMb 0 = desligado
+  album: 'A',             // 📸 álbum de raros: guarda do tier escolhido pra cima ('' = desligado)
   tiposNoJogo: true,      // ⚔ tipos do pokémon em campo e dos selvagens da caçada, dentro do jogo
   atalhos: true,          // Ctrl+1 a Ctrl+4 trocam de conta
   camera: 1,              // câmera do mapa: 1 = normal, 0.5 = 100% mais longe (todas as contas)
@@ -236,6 +238,7 @@ function verBomDia() {
 // ---------- Janela ----------
 let win = null, tray = null, quitting = false;
 let capturas = null, metas = null; // histórico de capturas (capturas.js) e metas (metas.js)
+let album = null;     // 📸 álbum de raros (album.js)
 let extensoes = null; // 🧩 extensões do Chrome de cada conta (extensoes.js)
 const views = new Map();     // id -> WebContentsView
 const leituras = new Map();  // id -> última leitura da conta
@@ -250,7 +253,7 @@ function snapshot() {
     accounts: config.accounts.map((a) => ({ ...a, solta: soltas.has(a.id), leitura: leituras.get(a.id) || null, logadoDesde: logadoDesde.get(a.id) || null, memMb: memoria.get(a.id) || null, shinys: shinysDaConta(a.id), carregando: recarregando.has(a.id), limpando: limpandoAgora === a.id ? 'agora' : filaLimpar.some((f) => f.id === a.id) ? 'fila' : null })),
     selected: config.selected, max: MAX_ACCOUNTS, principal: config.principal,
     bandeja: config.bandeja, iniciarComPC: config.iniciarComPC, avisos: config.avisos,
-    grade: config.grade, zoomGrade: config.zoomGrade, gradeModo: config.gradeModo, destaque: destaqueId(), vigia: config.vigia, economia: config.economia, camera: config.camera || 1, tiposNoJogo: config.tiposNoJogo !== false, atalhos: config.atalhos !== false, metas: metas ? metas.snapshot() : [], extensoes: extensoes ? extensoes.snapshot() : null,
+    grade: config.grade, zoomGrade: config.zoomGrade, gradeModo: config.gradeModo, destaque: destaqueId(), vigia: config.vigia, economia: config.economia, camera: config.camera || 1, album: config.album, tiposNoJogo: config.tiposNoJogo !== false, atalhos: config.atalhos !== false, metas: metas ? metas.snapshot() : [], extensoes: extensoes ? extensoes.snapshot() : null,
     versao: app.getVersion(),
   };
 }
@@ -626,7 +629,7 @@ const ECO_JS = (on) => `(() => {
 })()`;
 // Conta com a verificação do Cloudflare na tela: sem 🔋 e sem "sem animações", pra caixinha aparecer e funcionar.
 const desafio = new Set();
-const querEco = (a, visivel) => !desafio.has(a.id) && (!!a.eco || (!!config.economia.ecoFundo && !visivel));
+const querEco = (a, visivel) => !desafio.has(a.id) && !fotografando.has(a.id) && (!!a.eco || (!!config.economia.ecoFundo && !visivel));
 function aplicarEco(id, quer) {
   const v = views.get(id);
   if (!v || v.webContents.isDestroyed()) return;
@@ -857,6 +860,7 @@ function nomeDaEspecie(sp) {
 const detalheTier = (s) => `${s.shiny ? '✦ ' : ''}${String(s.nome || '').trim().slice(0, 40) || nomeDaEspecie(String(s.sp || '').slice(0, 40)) || 'pokémon'}${Number.isFinite(s.nivel) ? ` Lv ${s.nivel}` : ''}`;
 const emLocal = (s) => (s.local ? ` em ${String(s.local).slice(0, 80)}` : '');
 function onTierVisto(id, s) {
+  if (album) album.visto(id, s);
   const a = account(id);
   if (!a || !s || !config.avisos.tierS || !tierVale(s.tier, config.avisos.tierMin)) return;
   const qual = detalheTier(s), k = `${id}|${s.tier}|${qual}`, agora = Date.now();
@@ -875,6 +879,7 @@ function onTierPego(id, s) {
 
 // Toda captura entra no histórico (aba Capturas) e conta pras metas.
 function onCaptura(id, s) {
+  if (album) album.pego(id, s);
   const x = capturas.guardar(id, s);
   if (!x) return;
   metas.captura(x);
@@ -892,6 +897,49 @@ async function inicialDaMeta(m, serve) {
 }
 
 // 🔭 Câmera do mapa (todas as contas): pelo controle em Ajustes ou pela rodinha do mouse em cima do mapa.
+// 📸 Print da conta pro álbum de raros. O Electron só fotografa página que está numa janela aberta: a conta que está no
+// fundo entra por um instante numa janela invisível, fora da tela, e sai em seguida (funciona com o app na bandeja). Com a 🔋 ligada não há mapa pra fotografar, então
+// ela é desligada durante o print; na conta que está na tela isso pisca, e por isso lá só vale pra shiny e Tier A ou S.
+// Volta null quando não dá (página caída, verificação do Cloudflare, janela que não desenha): o álbum usa a figura.
+const fotografando = new Set();
+let filaFotos = Promise.resolve();
+function fotografar(id, raro) {
+  const vez = filaFotos.then(() => fotografarAgora(id, raro));
+  filaFotos = vez.catch(() => {});
+  return vez;
+}
+async function fotografarAgora(id, raro) {
+  const a = account(id), v = views.get(id);
+  if (!a || !v || !win || win.isDestroyed() || v.webContents.isDestroyed() || !isGame(v.webContents.getURL()) || desafio.has(id)) return null;
+  const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
+  const temLugar = !!boundsDe(id), comEco = ecoCss.has(id);
+  if (comEco && temLugar && naTela(id) && !raro.shiny && !tierVale(raro.tier, 'A')) return null;
+  const preparar = !temLugar || comEco;
+  let estudio = null;
+  try {
+    if (preparar) {
+      fotografando.add(id);
+      if (!temLugar) {
+        const { width, height } = gameRect || { width: 1280, height: 720 };
+        estudio = new BaseWindow({ show: false, x: -20000, y: -20000, width, height, frame: false, focusable: false, skipTaskbar: true, opacity: 0, title: 'PokeDeck' });
+        estudio.setIgnoreMouseEvents(true);
+        estudio.contentView.addChildView(v);
+        v.setBounds({ x: 0, y: 0, width, height });
+        estudio.showInactive();
+      }
+      aplicarFundo(id);
+      await dorme(comEco ? 1500 : 700); // o mapa volta a ser desenhado
+      if (v.webContents.isDestroyed()) return null;
+    }
+    return await Promise.race([v.webContents.capturePage(), dorme(5000).then(() => null)]);
+  } finally {
+    fotografando.delete(id);
+    // Se você abriu a conta no meio do print, ela já foi pra janela certa e não está mais aqui.
+    if (estudio) { if (estudio.contentView.children.includes(v)) estudio.contentView.removeChildView(v); estudio.destroy(); }
+    if (preparar && views.get(id) === v) layout();
+  }
+}
+
 let cameraSalvar = null;
 function mudarCamera(f, deQuem = null) {
   config.camera = Math.max(0.5, Math.min(1, Number(f) || 1));
@@ -901,6 +949,11 @@ function mudarCamera(f, deQuem = null) {
 const idOfSender = (wc) => { for (const [id, v] of views) if (v.webContents === wc) return id; return null; };
 
 // ---------- IPC ----------
+// Electron novo: clipboard.write([ClipboardItem]) com o PNG; o antigo tinha writeImage.
+async function copiarImagem(img) {
+  if (clipboard.writeImage) clipboard.writeImage(img);
+  else await clipboard.write([new ClipboardItem({ 'image/png': new Blob([img.toPNG()], { type: 'image/png' }) })]);
+}
 function setupIpc() {
   // Vindos das páginas do jogo
   ipcMain.on('game:otim', (e) => { const a = account(idOfSender(e.sender)); e.returnValue = !!a && !!a.otim; }); // síncrono: tem que chegar antes de o jogo abrir
@@ -967,9 +1020,7 @@ function setupIpc() {
     if (!r || !win) return false;
     const img = await win.webContents.capturePage(r);
     if (modo === 'copiar') {
-      // Electron novo: clipboard.write([ClipboardItem]) com o PNG; o antigo tinha writeImage.
-      if (clipboard.writeImage) clipboard.writeImage(img);
-      else await clipboard.write([new ClipboardItem({ 'image/png': new Blob([img.toPNG()], { type: 'image/png' }) })]);
+      await copiarImagem(img);
       return true;
     }
     const s = await dialog.showSaveDialog(win, { title: 'Salvar imagem', defaultPath: path.join(app.getPath('pictures'), String(nome || 'pokedeck-wrapped').replace(/[^\w.-]+/g, '-') + '.png'), filters: [{ name: 'Imagem PNG', extensions: ['png'] }] });
@@ -1012,7 +1063,7 @@ function setupIpc() {
     fixarPrincipal();
     if (config.selected === id) config.selected = config.accounts[0] ? config.accounts[0].id : null;
     saveConfig();
-    extensoes.contaSaiu(id);
+    extensoes.contaSaiu(id); album.contaSaiu(id);
     try { await session.fromPartition(partitionOf(id)).clearStorageData(); } catch {}
     layout();
     return snapshot();
@@ -1041,6 +1092,7 @@ function setupIpc() {
         for (const k of ['nivel', 'shiny', 'tierS', 'tierPego', 'caiu', 'semXp', 'travou', 'meta']) if (k in s.avisos) config.avisos[k] = !!s.avisos[k];
         for (const k of ['tierMin', 'tierMinPego']) if (TIERS_AVISO.includes(s.avisos[k])) config.avisos[k] = s.avisos[k];
       }
+      if ('album' in s && (s.album === '' || TIERS_AVISO.includes(s.album))) config.album = s.album;
       if ('camera' in s) mudarCamera(s.camera);
       if ('atalhos' in s) config.atalhos = !!s.atalhos;
       if ('tiposNoJogo' in s) { config.tiposNoJogo = !!s.tiposNoJogo; for (const v of views.values()) if (!v.webContents.isDestroyed()) v.webContents.send('deck:tiposNoJogo', config.tiposNoJogo); }
@@ -1110,6 +1162,7 @@ app.whenReady().then(() => {
   if (config.avisos && config.avisos.tierMin && !config.avisos.tierMinPego) config.avisos.tierMinPego = config.avisos.tierMin;
   config.avisos = { ...DEFAULT_CONFIG.avisos, ...(config.avisos || {}) };
   for (const k of ['tierMin', 'tierMinPego']) if (!TIERS_AVISO.includes(config.avisos[k])) config.avisos[k] = DEFAULT_CONFIG.avisos[k];
+  if (config.album !== '' && !TIERS_AVISO.includes(config.album)) config.album = DEFAULT_CONFIG.album;
   delete config.avisos.recorde; // o aviso de recorde novo saiu na 0.1.1
   config.vigia = { ...DEFAULT_CONFIG.vigia, ...(config.vigia || {}) };
   config.economia = { ...DEFAULT_CONFIG.economia, ...(config.economia || {}) };
@@ -1126,6 +1179,13 @@ app.whenReady().then(() => {
   metas = criarMetas({ readJson, writeJson, notify, account, contas: () => config.accounts, leituras, nomeDaEspecie, avisar: () => config.avisos.meta !== false, inicial: inicialDaMeta, mudou: pushState });
   setupIpc();
   setupIpcAtualizacao();
+  album = criarAlbum({
+    ipcMain, readJson, writeJson, pasta: dataFile('album'), tierVale, minimo: () => config.album, conta: account, nomeDaEspecie, fotografar,
+    especieDoNome: (n) => { nomeDaEspecie(''); const e = [...nomesEspecies].find(([, nome]) => nome.toLowerCase() === n.toLowerCase()); return e && e[0]; },
+    copiar: (arq) => copiarImagem(nativeImage.createFromPath(arq)),
+    mostrar: (arq, pasta) => { if (arq) shell.showItemInFolder(arq); else shell.openPath(pasta); },
+    avisar: () => send('deck:album'),
+  });
   extensoes = criarExtensoes({ app, ipcMain, dialog, shell, session, Menu, BrowserWindow, WebContentsView, readJson, writeJson, pushState, account, contas: () => config.accounts, views, partitionOf, hostJogo: GAME_HOST, icone: fs.existsSync(ICON) ? ICON : undefined, janela: () => (win && !win.isDestroyed() ? win : null) });
   createWindow();
   try { createTray(); } catch {}

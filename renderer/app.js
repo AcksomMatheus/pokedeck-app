@@ -610,6 +610,7 @@ function render() {
   if (page === 'wrapped') { renderWrapped(); carregarDiario(); }
   if (page === 'home') renderBomDia();
   if (page === 'tipos' && typeof renderTipos === 'function') renderTipos();
+  if (page === 'album' && typeof renderAlbum === 'function') renderAlbum();
   if (page === 'extensoes' && typeof renderExtensoes === 'function') renderExtensoes();
   if (page === 'ajustes' && !document.activeElement?.matches('#ajustes select, #ajustes input[type=range]')) renderAjustes();
 }

@@ -631,7 +631,7 @@ const { ipcRenderer, webFrame } = require('electron');
         const sp = [c.species, c.speciesId, c.pokeSpecies, c.sp, c.pokeId].find((x) => typeof x === 'string') || '';
         document.dispatchEvent(new CustomEvent('pokedeck:selvagem', { detail: JSON.stringify({ nome: String(c.name || ''), sp }) }));
       }
-      if (!TIERS.includes(c.pokeTier) || vistos.has(c.id) || deTreinador(c)) return;
+      if ((!TIERS.includes(c.pokeTier) && c.pokeShiny !== true) || vistos.has(c.id) || deTreinador(c)) return; // shiny vai em qualquer tier, pro álbum; o app não avisa os de tier baixo
       esperando.set(c.id, { c, em: esperando.has(c.id) ? esperando.get(c.id).em : Date.now() });
     };
     const escutar = (o) => o.messages$.subscribe((m) => {

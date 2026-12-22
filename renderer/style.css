@@ -370,3 +370,42 @@ body.com-upd #pages { top: 44px; }
 .cel.pequena .cel-cab { gap: 4px; }
 .cel.pequena .cel-cab b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cel.pequena .mem { display: none; }
+
+/* 📸 Álbum de raros */
+.al-guardar { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.al-guardar select { color: var(--text); }
+.al-filtros { flex-wrap: wrap; margin-bottom: 14px; }
+.al-filtros .grow, .al-ver-acoes .grow { flex: 1; }
+.al-vazio { color: var(--muted); }
+.al-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.al-item { display: flex; flex-direction: column; gap: 1px; padding: 0 0 10px; text-align: left; background: var(--s2); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; cursor: pointer; }
+.al-item:hover { border-color: var(--line-2); }
+.al-item > b, .al-item > small { padding: 0 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.al-item > small { color: var(--muted); }
+.al-item > small.dim { color: var(--dim); }
+.al-item b small { font-weight: 400; color: var(--muted); }
+.al-foto { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; margin-bottom: 8px; background: var(--s3); overflow: hidden; }
+.al-print { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.al-sprite { width: 96px; height: 96px; object-fit: contain; image-rendering: pixelated; }
+.al-foto.com-print .al-sprite { position: absolute; left: 6px; bottom: 6px; width: 48px; height: 48px; padding: 3px; border-radius: 10px; background: rgba(11,12,18,.78); }
+.al-foto.com-print .ball { display: none; }
+.al-tier { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; font-weight: 800; color: #14151c; background: var(--muted); }
+.al-foto .al-tier { position: absolute; top: 8px; left: 8px; }
+.al-tier.t-S { background: var(--brand-2); } .al-tier.t-A { background: #c79bff; } .al-tier.t-B { background: var(--accent); } .al-tier.t-C { background: var(--ok); }
+.al-pego { position: absolute; top: 8px; right: 8px; padding: 2px 9px; border-radius: var(--r-pill); font-size: 12px; font-weight: 600; color: var(--ok); background: rgba(11,12,18,.82); }
+.al-shiny { font-style: normal; color: var(--brand-2); }
+.al-mais { display: grid; place-items: center; margin: 18px 0; }
+#al-ver { width: min(1100px, 92vw); max-height: 94vh; padding: 0; overflow: auto; color: var(--text); background: var(--s2); border: 1px solid var(--line-2); border-radius: var(--r); }
+#al-ver::backdrop { background: rgba(0,0,0,.7); }
+.al-ver-foto { display: grid; place-items: center; background: #000; }
+.al-ver-foto > img { display: block; max-width: 100%; max-height: 68vh; }
+.al-sem { display: grid; place-items: center; padding: 40px; }
+.al-ver-info { display: flex; align-items: center; gap: 12px; padding: 14px 16px 4px; }
+.al-ver-info .grow { flex: 1; min-width: 0; }
+.al-ver-info small { display: block; color: var(--muted); }
+.al-ver-info .tab-modo { border: 0; background: none; color: var(--muted); cursor: pointer; }
+.al-ver-acoes { padding: 10px 16px 16px; }
+
+#rail { overflow: hidden auto; scrollbar-width: none; } /* janela baixa: a lateral rola em vez de cortar botões */
+#rail > * { flex-shrink: 0; }
+@media (max-height: 700px) { .logo { display: none; } #rail .nav { padding: 2px 0 1px; gap: 1px; font-size: 10px; } #rail .nav svg { width: 17px; height: 17px; } }

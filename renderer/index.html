@@ -16,6 +16,7 @@
     <button class="nav" data-page="metas" title="Metas: nível, XP ou capturas, com a previsão de quando você chega"><svg viewBox="0 0 24 24"><path d="M6 21V4m0 1h11l-2.5 3.5L17 12H6"/></svg><span>Metas</span></button>
     <button class="nav" data-page="diario" title="Diário: horas logadas, XP, níveis e locais de cada dia"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4m6-4v4M8 14h3m-3 3h6"/></svg><span>Diário</span></button>
     <button class="nav" data-page="wrapped" title="Wrapped: o resumo da sua semana ou do seu mês"><svg viewBox="0 0 24 24"><rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M3 9h18M12 9v11M12 9c-1.5-3-5-4-5-1.5S10 9 12 9zm0 0c1.5-3 5-4 5-1.5S14 9 12 9z"/></svg><span>Wrapped</span></button>
+    <button class="nav" data-page="album" title="📸 Álbum de raros: o print de cada raro que apareceu ou foi capturado"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7l1.5-3h5L16 7"/><circle cx="12" cy="13.5" r="3.5"/></svg><span>Álbum</span></button>
     <button class="nav" data-page="tipos" title="⚔ Tipos: contra quem o seu pokémon é forte e de quem ele apanha"><svg viewBox="0 0 24 24"><path d="M4 4l9 9m-2 3l-3 3m-2-2l3-3M4 4h3l9 9M20 4l-9 9m2 3l3 3m2-2l-3-3M20 4h-3l-4 4"/></svg><span>Tipos</span></button>
     <button class="nav" data-page="extensoes" title="🧩 Extensões: extensões do Chrome, separadas em cada conta"><svg viewBox="0 0 24 24"><path d="M9 6a2 2 0 1 1 4 0v1h4a1 1 0 0 1 1 1v4h1a2 2 0 1 1 0 4h-1v4a1 1 0 0 1-1 1h-4v-1a2 2 0 1 0-4 0v1H5a1 1 0 0 1-1-1v-4h1a2 2 0 1 0 0-4H4V8a1 1 0 0 1 1-1h4z"/></svg><span>Extensões</span></button>
     <div class="rail-fill"></div>
@@ -121,6 +122,22 @@
       </div>
     </section>
 
+    <section class="page" id="page-album">
+      <header class="page-head">
+        <div><h1>📸 Álbum de raros</h1><p class="sub">Um print de cada shiny e de cada pokémon do tier que você escolher, quando aparece e quando é capturado. O resto é descartado. Fica só neste PC.</p></div>
+        <label class="al-guardar"><span>Guardar</span><select id="al-guardar" title="Entra no álbum desse tier pra cima, e todo shiny"></select></label>
+      </header>
+      <div class="row al-filtros">
+        <select id="al-conta" title="De qual conta"><option value="">Todas as contas</option></select>
+        <select id="al-tier" title="De qual tier"><option value="">Todos os tiers</option><option value="S">Tier S</option><option value="A">Tier A</option><option value="B">Tier B</option><option value="C">Tier C</option><option value="D">Tier D</option></select>
+        <select id="al-tipo" title="Capturados ou não"><option value="">Vistos e capturados</option><option value="pego">Só capturados</option><option value="fugiu">Só os que não peguei</option><option value="shiny">Só shiny</option></select>
+        <input id="al-busca" type="search" placeholder="Buscar pokémon ou local">
+        <span class="dim" id="al-total"></span><span class="grow"></span>
+        <button class="btn ghost sm" id="al-abrir">Abrir a pasta</button>
+      </div>
+      <div id="al-lista"></div>
+    </section>
+
     <section class="page" id="page-tipos">
       <header class="page-head">
         <div><h1>⚔ Tipos</h1><p class="sub">Contra quem o seu pokémon é forte, de quem ele apanha e como ele se sai nos selvagens da caçada de agora.</p></div>
@@ -155,6 +172,8 @@
         <p>O PokeDeck avisa quando uma das suas contas captura um shiny: ele olha o contador ✦ do painel da sessão e a aba Sistema do chat, onde só vale a linha com o nick da própria conta. Os shinys de outros jogadores não geram aviso.</p>
         <h3>Avisos por tier</h3>
         <p>O PokeDeck avisa quando um pokémon raro aparece na caçada de uma das suas contas e quando ela o captura. Em <b>Ajustes</b> cada um dos dois avisos tem a sua escolha: desligado, só S, A ou melhor, B ou melhor ou C ou melhor.</p>
+        <h3>📸 Álbum de raros</h3>
+        <p>Quando um pokémon raro entra na tela da caçada ou é capturado por uma das suas contas, o PokeDeck tira um print e guarda na aba <b>Álbum</b>. Em <b>Guardar</b> você escolhe o tier: só S, A ou melhor, B ou melhor ou C ou melhor. Todo shiny entra, em qualquer tier. O resto é descartado. Essa escolha é separada da dos avisos. As contas no fundo também entram. O álbum guarda até 1.000 registros; passando disso, sai o de pior tier mais antigo.</p>
         <h3>Tempo pro próximo nível</h3>
         <p>Aparece no HUD do treinador (⏱) e no Início. Ele mede o XP que entrou nos últimos 15 min. No primeiro minuto usa o XP/h do painel da sessão e mostra um <b>~</b> na frente.</p>
         <h3>Recordes</h3>
@@ -200,9 +219,11 @@
   </main>
 
   <dialog id="ex-rev"></dialog>
+  <dialog id="al-ver"></dialog>
   <div id="toasts"></div>
   <script src="app.js"></script>
   <script src="tipos.js"></script>
+  <script src="album.js"></script>
   <script src="extensoes.js"></script>
   <script src="capturas.js"></script>
   <script src="metas.js"></script>
