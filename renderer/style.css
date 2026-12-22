@@ -393,6 +393,17 @@ body.com-upd #pages { top: 44px; }
 .al-foto .al-tier { position: absolute; top: 8px; left: 8px; }
 .al-tier.t-S { background: var(--brand-2); } .al-tier.t-A { background: #c79bff; } .al-tier.t-B { background: var(--accent); } .al-tier.t-C { background: var(--ok); }
 .al-pego { position: absolute; top: 8px; right: 8px; padding: 2px 9px; border-radius: var(--r-pill); font-size: 12px; font-weight: 600; color: var(--ok); background: rgba(11,12,18,.82); }
+.al-cel { position: relative; min-width: 0; display: grid; }
+.al-cel > .al-item { min-width: 0; }
+.al-lixo { position: absolute; right: 8px; bottom: 8px; padding: 3px 8px; border: 0; border-radius: var(--r-s); background: var(--s3); color: var(--muted); font-size: 12.5px; cursor: pointer; }
+.al-lixo:hover { background: var(--s4); color: var(--text); }
+.al-lixo[data-conf], #al-excluir[data-conf], #al-apagar[data-conf] { background: var(--bad); color: #14151c; font-weight: 600; }
+.al-escolha[hidden] { display: none; }
+.al-escolha { position: sticky; top: -24px; z-index: 3; margin-bottom: 14px; padding: 10px 14px; background: var(--s3); border: 1px solid var(--line-2); border-radius: var(--r-s); }
+.al-escolha .grow { flex: 1; }
+.al-marca { position: absolute; right: 10px; bottom: 10px; display: grid; place-items: center; width: 24px; height: 24px; border: 2px solid var(--line-2); border-radius: 50%; color: transparent; pointer-events: none; }
+.al-cel.marcado > .al-item { border-color: var(--bad); }
+.al-cel.marcado > .al-marca { background: var(--bad); border-color: var(--bad); color: #14151c; font-weight: 800; }
 .al-shiny { font-style: normal; color: var(--brand-2); }
 .al-mais { display: grid; place-items: center; margin: 18px 0; }
 #al-ver { width: min(1100px, 92vw); max-height: 94vh; padding: 0; overflow: auto; color: var(--text); background: var(--s2); border: 1px solid var(--line-2); border-radius: var(--r); }

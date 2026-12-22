@@ -91,13 +91,15 @@ function criarAlbum({ ipcMain, readJson, writeJson, pasta, tierVale, minimo, nom
     mostrar(temFoto(id, momento) ? arquivo(id, momento) : null, pasta);
     return true;
   });
-  ipcMain.handle('deck:album:apagar', (_e, id) => {
-    const i = itens.findIndex((x) => x.id === id);
-    if (i < 0) return false;
-    itens.splice(i, 1);
-    apagarFotos(id);
+  // Exclui de vez os registros pedidos, com os prints deles. Devolve quantos saíram.
+  ipcMain.handle('deck:album:apagar', (_e, ids) => {
+    const quais = new Set(Array.isArray(ids) ? ids : [ids]);
+    const saem = itens.filter((x) => quais.has(x.id));
+    if (!saem.length) return 0;
+    itens = itens.filter((x) => !quais.has(x.id));
+    for (const x of saem) apagarFotos(x.id);
     mudou();
-    return true;
+    return saem.length;
   });
   // O id da conta removida pode ser usado pela próxima conta: os registros dela passam pra um id que não volta.
   function contaSaiu(id) {

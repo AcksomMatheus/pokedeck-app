@@ -2,6 +2,8 @@
 const alSprite = (sp) => `https://pokehunt.com.br/assets/pokemon/gba/front/${encodeURIComponent(sp)}.png`;
 const AL_POR_VEZ = 60;
 let alItens = [], alMostrar = AL_POR_VEZ;
+let alEscolhendo = false;        // escolhendo várias pra excluir
+const alEscolhidos = new Set();  // ids marcados
 const alMinis = new Map(); // "<id>|<momento>" -> miniatura já lida
 
 const alMomento = (x) => ((x.fotos || []).includes('visto') ? 'visto' : (x.fotos || []).includes('pego') ? 'pego' : null);
@@ -17,6 +19,9 @@ function alFiltrados() {
 }
 async function carregarAlbum() {
   alItens = (await window.deck.invoke('deck:album')) || [];
+  const existem = new Set(alItens.map((x) => x.id));
+  for (const id of alEscolhidos) if (!existem.has(id)) alEscolhidos.delete(id);
+  for (const k of alMinis.keys()) if (!existem.has(k.split('|')[0])) alMinis.delete(k);
   if (page === 'album') renderAlbum();
 }
 function renderAlbum() {
@@ -31,9 +36,10 @@ function renderAlbum() {
   }
   const lista = alFiltrados(), pegos = lista.filter((x) => x.pego).length;
   $('#al-total').textContent = lista.length ? `${nf(lista.length)} no álbum · ${nf(pegos)} capturado${pegos === 1 ? '' : 's'}` : '';
+  renderEscolha(lista);
   // As leituras das contas chegam toda hora: só redesenha quando a lista muda.
   const box = $('#al-lista'), mostrados = lista.slice(0, alMostrar);
-  const sig = JSON.stringify([state.album, lista.length, mostrados.map((x) => [x.id, x.pego, x.fotos])]);
+  const sig = JSON.stringify([state.album, alEscolhendo, lista.length, mostrados.map((x) => [x.id, x.pego, x.fotos])]);
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
   if (!lista.length) {
@@ -41,19 +47,60 @@ function renderAlbum() {
     return;
   }
   box.innerHTML = `<div class="al-grade">${mostrados.map((x) => `
-    <button class="al-item t-${esc(x.tier)}" data-id="${esc(x.id)}">
+    <div class="al-cel${alEscolhidos.has(x.id) ? ' marcado' : ''}"><button class="al-item t-${esc(x.tier)}" data-id="${esc(x.id)}">
       <span class="al-foto">${alFigura(x)}${alTier(x)}${x.pego ? '<span class="al-pego">Capturado</span>' : ''}</span>
       <b>${x.shiny ? '<i class="al-shiny">✦</i> ' : ''}${esc(x.nome)}${x.nivel ? ` <small>Lv ${esc(x.nivel)}</small>` : ''}</b>
       <small>${esc(alConta(x))}${x.local ? ` · ${esc(x.local)}` : ''}</small>
       <small class="dim">${fmtData(x.visto || x.pego)}</small>
-    </button>`).join('')}</div>${lista.length > alMostrar ? '<div class="al-mais"><button class="btn ghost" id="al-mais">Mostrar mais</button></div>' : ''}`;
+    </button>${alEscolhendo ? '<span class="al-marca">✓</span>' : `<button class="al-lixo" data-excluir="${esc(x.id)}" title="Excluir do álbum">🗑</button>`}</div>`).join('')}</div>${lista.length > alMostrar ? '<div class="al-mais"><button class="btn ghost" id="al-mais">Mostrar mais</button></div>' : ''}`;
+  box.querySelectorAll('[data-excluir]').forEach((b) => alConfirmar(b, 'Excluir?', () => excluirRaros([b.dataset.excluir])));
   if ($('#al-mais')) $('#al-mais').onclick = () => { alMostrar += AL_POR_VEZ; renderAlbum(); };
   box.querySelectorAll('.al-item').forEach((el) => {
     const x = alItens.find((i) => i.id === el.dataset.id);
-    el.onclick = () => abrirRaro(x.id);
+    el.onclick = () => {
+      if (!alEscolhendo) return abrirRaro(x.id);
+      if (!alEscolhidos.delete(x.id)) alEscolhidos.add(x.id);
+      el.parentElement.classList.toggle('marcado', alEscolhidos.has(x.id));
+      renderEscolha(alFiltrados());
+    };
     alPorMini(el.querySelector('.al-foto'), x);
   });
 }
+// Excluir não tem volta: o primeiro clique pergunta no próprio botão e o segundo exclui.
+function alConfirmar(b, pergunta, fazer) {
+  const antes = b.textContent;
+  b.onclick = () => {
+    if (b.dataset.conf) { delete b.dataset.conf; b.textContent = antes; return fazer(); }
+    b.dataset.conf = '1'; b.textContent = pergunta;
+    setTimeout(() => { if (b.dataset.conf) { delete b.dataset.conf; b.textContent = antes; } }, 4000);
+  };
+}
+async function excluirRaros(ids) {
+  const n = await window.deck.invoke('deck:album:apagar', ids);
+  if (n) toast(n === 1 ? 'Excluído do álbum.' : `${nf(n)} excluídos do álbum.`);
+}
+// A barra de escolher várias. "Marcar todos" vale pra tudo que passa nos filtros, mesmo o que ainda não foi mostrado.
+let alBarra = '';
+function renderEscolha(lista) {
+  const box = $('#al-escolha'), todos = lista.length > 0 && lista.every((x) => alEscolhidos.has(x.id)), n = alEscolhidos.size;
+  $('#al-varias').hidden = alEscolhendo || !alItens.length;
+  box.hidden = !alEscolhendo;
+  const cara = [alEscolhendo, n, [...alEscolhidos].join(), todos, lista.length].join('|');
+  if (cara === alBarra) return; // as leituras das contas não podem apagar o "Excluir de vez?"
+  alBarra = cara;
+  if (!alEscolhendo) return;
+  box.innerHTML = `<b>${n ? `${nf(n)} marcado${n === 1 ? '' : 's'}` : 'Clique nas imagens pra marcar'}</b><span class="grow"></span>
+    <button class="btn ghost sm" id="al-todos"${lista.length ? '' : ' disabled'}>${todos ? 'Desmarcar todos' : `Marcar todos (${nf(lista.length)})`}</button>
+    <button class="btn sm" id="al-excluir"${n ? '' : ' disabled'}>🗑 Excluir${n ? ` ${nf(n)}` : ''}</button>
+    <button class="btn ghost sm" id="al-cancelar">Cancelar</button>`;
+  $('#al-todos').onclick = () => { for (const x of lista) if (todos) alEscolhidos.delete(x.id); else alEscolhidos.add(x.id); redesenharAlbum(); };
+  $('#al-cancelar').onclick = () => escolherVarias(false);
+  alConfirmar($('#al-excluir'), `Excluir ${nf(n)} de vez?`, async () => { await excluirRaros([...alEscolhidos]); escolherVarias(false); });
+}
+function redesenharAlbum() { $('#al-lista').dataset.sig = ''; renderAlbum(); }
+function escolherVarias(on) { alEscolhendo = on; alEscolhidos.clear(); redesenharAlbum(); }
+$('#al-varias').addEventListener('click', () => escolherVarias(true));
+
 async function alPorMini(el, x) {
   const m = alMomento(x);
   if (!m) return;
@@ -86,27 +133,22 @@ async function abrirRaro(id, momento) {
     <div class="row al-ver-acoes">
       ${src ? '<button class="btn ghost sm" id="al-copiar">Copiar imagem</button>' : ''}
       <button class="btn ghost sm" id="al-pasta">Mostrar na pasta</button>
-      <button class="btn ghost sm" id="al-apagar">Apagar</button>
+      <button class="btn ghost sm" id="al-apagar">🗑 Excluir</button>
       <span class="grow"></span><button class="btn sm" id="al-fechar">Fechar</button>
     </div>`;
   d.querySelectorAll('[data-m]').forEach((b) => { b.onclick = () => abrirRaro(id, b.dataset.m); });
   if (src) $('#al-copiar').onclick = async () => { if (await window.deck.invoke('deck:album:copiar', id, m)) toast('Imagem copiada. É só colar (Ctrl+V) no Discord ou no WhatsApp.'); };
   $('#al-pasta').onclick = () => window.deck.invoke('deck:album:pasta', id, m);
   $('#al-fechar').onclick = () => d.close();
-  $('#al-apagar').onclick = async (e) => {
-    const b = e.currentTarget;
-    if (!b.dataset.conf) { b.dataset.conf = '1'; b.textContent = 'Apagar de vez?'; return; }
-    await window.deck.invoke('deck:album:apagar', id);
-    d.close();
-  };
+  alConfirmar($('#al-apagar'), 'Excluir de vez?', async () => { await excluirRaros([id]); d.close(); });
   if (!d.open) d.showModal();
 }
 // Figura que não carregou (sem internet ou espécie sem imagem): some, em vez de deixar o ícone quebrado.
 document.addEventListener('error', (e) => { if (e.target.classList?.contains('al-sprite')) e.target.remove(); }, true);
 $('#al-ver').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 $('#al-guardar').addEventListener('change', async (e) => { const v = e.target.value; e.target.blur(); await act('deck:settings', { album: v }); });
-for (const id of ['al-conta', 'al-tier', 'al-tipo']) $(`#${id}`).addEventListener('change', (e) => { e.target.blur(); alMostrar = AL_POR_VEZ; renderAlbum(); });
-$('#al-busca').addEventListener('input', () => { alMostrar = AL_POR_VEZ; renderAlbum(); });
+for (const id of ['al-conta', 'al-tier', 'al-tipo']) $(`#${id}`).addEventListener('change', (e) => { e.target.blur(); alMostrar = AL_POR_VEZ; alEscolhidos.clear(); redesenharAlbum(); });
+$('#al-busca').addEventListener('input', () => { alMostrar = AL_POR_VEZ; alEscolhidos.clear(); redesenharAlbum(); });
 $('#al-abrir').addEventListener('click', () => window.deck.invoke('deck:album:pasta'));
 window.deck.on('deck:album', carregarAlbum);
 carregarAlbum();

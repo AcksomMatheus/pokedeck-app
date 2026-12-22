@@ -134,8 +134,10 @@
         <select id="al-tipo" title="Capturados ou não"><option value="">Vistos e capturados</option><option value="pego">Só capturados</option><option value="fugiu">Só os que não peguei</option><option value="shiny">Só shiny</option></select>
         <input id="al-busca" type="search" placeholder="Buscar pokémon ou local">
         <span class="dim" id="al-total"></span><span class="grow"></span>
+        <button class="btn ghost sm" id="al-varias" title="Marcar várias imagens e excluir de uma vez">🗑 Excluir várias</button>
         <button class="btn ghost sm" id="al-abrir">Abrir a pasta</button>
       </div>
+      <div class="row al-escolha" id="al-escolha" hidden></div>
       <div id="al-lista"></div>
     </section>
 
@@ -174,7 +176,7 @@
         <h3>Avisos por tier</h3>
         <p>O PokeDeck avisa quando um pokémon raro aparece na caçada de uma das suas contas e quando ela o captura. Em <b>Ajustes</b> cada um dos dois avisos tem a sua escolha: desligado, só S, A ou melhor, B ou melhor ou C ou melhor.</p>
         <h3>📸 Álbum de raros</h3>
-        <p>Quando um pokémon raro entra na tela da caçada ou é capturado por uma das suas contas, o PokeDeck tira um print e guarda na aba <b>Álbum</b>. Em <b>Guardar</b> você escolhe o tier: só S, A ou melhor, B ou melhor ou C ou melhor. Todo shiny entra, em qualquer tier. O resto é descartado. Essa escolha é separada da dos avisos. As contas no fundo também entram. O álbum guarda até 1.000 registros; passando disso, sai o de pior tier mais antigo.</p>
+        <p>Quando um pokémon raro entra na tela da caçada ou é capturado por uma das suas contas, o PokeDeck tira um print e guarda na aba <b>Álbum</b>. Em <b>Guardar</b> você escolhe o tier: só S, A ou melhor, B ou melhor ou C ou melhor. Todo shiny entra, em qualquer tier. O resto é descartado. Essa escolha é separada da dos avisos. As contas no fundo também entram. Pra excluir uma imagem, use o <b>🗑</b> dela; pra excluir várias, <b>🗑 Excluir várias</b>, que marca uma por uma ou todas as do filtro. O álbum guarda até 1.000 registros; passando disso, sai o de pior tier mais antigo.</p>
         <h3>Tempo pro próximo nível</h3>
         <p>Aparece no HUD do treinador (⏱) e no Início. Ele mede o XP que entrou nos últimos 15 min. No primeiro minuto usa o XP/h do painel da sessão e mostra um <b>~</b> na frente.</p>
         <h3>Recordes</h3>
