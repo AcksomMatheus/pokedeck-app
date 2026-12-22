@@ -72,7 +72,7 @@ const DEFAULT_CONFIG = {
   selected: 'a1',
   bandeja: true,          // fechar a janela esconde na bandeja (o jogo continua)
   iniciarComPC: false,
-  avisos: { nivel: true, shiny: true, tierS: true, caiu: true, semXp: true, travou: true },
+  avisos: { nivel: true, shiny: true, tierS: true, tierPego: true, tierMin: 'A', caiu: true, semXp: true, travou: true }, // tierS: avisar quando aparece (nome antigo, de quando só valia o S); tierPego: quando captura; tierMin: desse tier pra cima
   principal: null,        // id da conta principal (★): fica em primeiro e abre selecionada
   grade: false,           // tela dividida entre todas as contas
   zoomGrade: 0.67,        // zoom das contas na tela dividida
@@ -675,23 +675,39 @@ function onShiny(id, s) {
   const qtd = Math.max(1, Math.min(99, s.qtd | 0));
   somarDiario(a, 'shinys', qtd);
   pushState();
-  if (!config.avisos.shiny) return;
+  if (!config.avisos.shiny || Date.now() - (shinyJaAvisado.get(id) || 0) < 20000) return; // o aviso da captura por tier já disse que era shiny
   const oque = nome ? `um ${nome} shiny` : qtd > 1 ? `${qtd} shinys` : 'um shiny';
   notify(`✦ ${a.name} capturou ${oque}!`, s.local ? `Em ${String(s.local).slice(0, 80)}.` : 'Confira na conta.');
 }
 
-// Selvagem Tier S apareceu na caçada de uma conta (1 em 100.000). A página já não repete o mesmo pokémon;
-// aqui ainda segura repetição por conta e espécie em 1 min (reconexão manda a lista de novo com ids novos).
-const ultimosTierS = new Map();
-function onTierS(id, s) {
+// Pokémon de tier alto: apareceu na caçada de uma conta ou foi capturado por ela. Só avisa do tier escolhido em
+// Ajustes pra cima. A página já não repete o mesmo selvagem; aqui ainda segura o mesmo pokémon (conta, espécie,
+// nível e tier) por 1 min, porque a reconexão manda a lista de novo com ids novos.
+const TIERS_AVISO = ['C', 'B', 'A', 'S']; // do pior pro melhor
+const tierVale = (t) => TIERS_AVISO.includes(t) && TIERS_AVISO.indexOf(t) >= TIERS_AVISO.indexOf(config.avisos.tierMin);
+const ultimosTier = new Map(), shinyJaAvisado = new Map();
+let nomesEspecies = null;
+function nomeDaEspecie(sp) {
+  if (!nomesEspecies) { try { nomesEspecies = new Map(require('./especies.json').map((e) => [e[0], e[2]])); } catch { nomesEspecies = new Map(); } }
+  return nomesEspecies.get(sp) || sp;
+}
+const detalheTier = (s) => `${s.shiny ? '✦ ' : ''}${String(s.nome || '').trim().slice(0, 40) || nomeDaEspecie(String(s.sp || '').slice(0, 40)) || 'pokémon'}${Number.isFinite(s.nivel) ? ` Lv ${s.nivel}` : ''}`;
+const emLocal = (s) => (s.local ? ` em ${String(s.local).slice(0, 80)}` : '');
+function onTierVisto(id, s) {
   const a = account(id);
-  if (!a || !s || !config.avisos.tierS) return;
-  const nome = String(s.nome || '').trim().slice(0, 40) || 'pokémon';
-  const k = `${id}|${nome}`;
-  if (Date.now() - (ultimosTierS.get(k) || 0) < 60000) return;
-  ultimosTierS.set(k, Date.now());
-  const nivel = Number.isFinite(s.nivel) ? ` Lv ${s.nivel}` : '';
-  notify(`★ Tier S na caçada da ${a.name}!`, `${s.shiny ? '✦ ' : ''}${nome}${nivel} selvagem${s.local ? ` em ${String(s.local).slice(0, 80)}` : ''}. Corre pra pegar!`);
+  if (!a || !s || !config.avisos.tierS || !tierVale(s.tier)) return;
+  const qual = detalheTier(s), k = `${id}|${s.tier}|${qual}`, agora = Date.now();
+  if (agora - (ultimosTier.get(k) || 0) < 60000) return;
+  for (const [x, em] of ultimosTier) if (agora - em >= 60000) ultimosTier.delete(x);
+  ultimosTier.set(k, agora);
+  notify(`★ Tier ${s.tier} apareceu pra ${a.name}!`, `${qual} selvagem${emLocal(s)}.`);
+}
+function onTierPego(id, s) {
+  const a = account(id);
+  if (!a || !s || !config.avisos.tierPego || !tierVale(s.tier)) return;
+  if (s.shiny) shinyJaAvisado.set(id, Date.now());
+  // O jogo manda o resultado antes da animação da bola: espera um pouco pra não estragar a surpresa.
+  setTimeout(() => notify(`★ ${a.name} capturou um Tier ${s.tier}!`, `${detalheTier(s)}${emLocal(s)}.`), 4000);
 }
 
 // 🔭 Câmera do mapa (todas as contas): pelo controle em Ajustes ou pela rodinha do mouse em cima do mapa.
@@ -715,7 +731,8 @@ function setupIpc() {
     mudarCamera(f, e.sender); // a conta que girou a rodinha já aplicou sozinha
     clearTimeout(cameraSalvar); cameraSalvar = setTimeout(() => { saveConfig(); pushState(); }, 400);
   });
-  ipcMain.on('game:tierS', (e, t) => { const id = idOfSender(e.sender); if (id) onTierS(id, t); });
+  ipcMain.on('game:tierVisto', (e, t) => { const id = idOfSender(e.sender); if (id) onTierVisto(id, t); });
+  ipcMain.on('game:tierPego', (e, t) => { const id = idOfSender(e.sender); if (id) onTierPego(id, t); });
   ipcMain.on('game:shinyVisto', (e) => { const a = account(idOfSender(e.sender)); if (!a) return; somarDiario(a, 'shinysVistos'); pushState(); });
   ipcMain.handle('game:opcoes', () => ({ reconectar: !!config.vigia.reconectar, camera: config.camera || 1, tipos: config.tiposNoJogo !== false }));
   ipcMain.handle('game:tipos', () => tipos.dados());
@@ -825,7 +842,10 @@ function setupIpc() {
     if (s && typeof s === 'object') {
       if ('bandeja' in s) config.bandeja = !!s.bandeja;
       if ('iniciarComPC' in s) { config.iniciarComPC = !!s.iniciarComPC; try { app.setLoginItemSettings({ openAtLogin: config.iniciarComPC, args: ['--escondido'] }); } catch {} }
-      if (s.avisos && typeof s.avisos === 'object') for (const k of ['nivel', 'shiny', 'tierS', 'caiu', 'semXp', 'travou']) if (k in s.avisos) config.avisos[k] = !!s.avisos[k];
+      if (s.avisos && typeof s.avisos === 'object') {
+        for (const k of ['nivel', 'shiny', 'tierS', 'tierPego', 'caiu', 'semXp', 'travou']) if (k in s.avisos) config.avisos[k] = !!s.avisos[k];
+        if (TIERS_AVISO.includes(s.avisos.tierMin)) config.avisos.tierMin = s.avisos.tierMin;
+      }
       if ('camera' in s) mudarCamera(s.camera);
       if ('tiposNoJogo' in s) { config.tiposNoJogo = !!s.tiposNoJogo; for (const v of views.values()) if (!v.webContents.isDestroyed()) v.webContents.send('deck:tiposNoJogo', config.tiposNoJogo); }
       if ('grade' in s) { config.grade = !!s.grade; destaqueTemp = null; }
@@ -889,6 +909,7 @@ app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(
 app.whenReady().then(() => {
   config = readJson('pokedeck.json', DEFAULT_CONFIG);
   config.avisos = { ...DEFAULT_CONFIG.avisos, ...(config.avisos || {}) };
+  if (!TIERS_AVISO.includes(config.avisos.tierMin)) config.avisos.tierMin = DEFAULT_CONFIG.avisos.tierMin;
   delete config.avisos.recorde; // o aviso de recorde novo saiu na 0.1.1
   config.vigia = { ...DEFAULT_CONFIG.vigia, ...(config.vigia || {}) };
   config.economia = { ...DEFAULT_CONFIG.economia, ...(config.economia || {}) };

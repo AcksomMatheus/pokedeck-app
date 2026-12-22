@@ -2,7 +2,7 @@
 // 1) Tempo pro próximo nível no HUD do treinador (o content.js da extensão).
 // 2) Recorde de XP/h por local com o pokémon em campo (o recordes.js da extensão); os recordes ficam
 //    no app, e cada conta tem os seus. Também avisa o app quando esta conta captura um shiny
-//    e quando aparece um selvagem Tier S na caçada (lido da conexão do jogo, só escutando).
+//    e quando aparece ou é capturado um pokémon de tier alto (lido da conexão do jogo, só escutando).
 // 3) Uma leitura a cada poucos segundos para o Início do app (nível, XP/h, local, tempo pro nível...).
 // Só lê a tela e acrescenta etiquetas. O único clique é para voltar pro jogo quando a conexão cai
 // ("Jogar grátis" → "Continuar"), e pode ser desligado em Ajustes.
@@ -508,17 +508,28 @@ const { ipcRenderer, webFrame } = require('electron');
     if (Date.now() - etapa.em > 20000) etapa = null; // o "Continuar" não apareceu: tenta de novo depois
   }
 
-  // ---------- 2d) Selvagem Tier S na caçada ----------
+  // ---------- 2d) Tier dos selvagens e das capturas ----------
   // O selo do Tier em cima da vida do selvagem é desenhado no mapa (canvas), então não dá pra ler pela tela.
   // Ele vem pronto do servidor: cada pokémon do mapa chega pela conexão do jogo numa mensagem "creature-appear"
   // (ou na lista de "creature-resync"), com kind "monster" e o campo pokeTier ("S", "A", "B", "C" ou "D").
   // Este trecho roda no mundo da página, acha o serviço da conexão do jogo, só ESCUTA as
-  // mensagens que já chegam e avisa o app quando aparece um Tier S. Não manda nada pro jogo.
+  // mensagens que já chegam e avisa o app quando aparece um selvagem de Tier C pra cima (o app filtra pelo tier
+  // escolhido em Ajustes). A captura chega como "poke-event" com kind "throw" e caught: aí o tier sai dos IVs, pela
+  // função de tier do próprio jogo (assim acompanha se o jogo mudar as faixas). Não manda nada pro jogo.
   function tierGancho() {
     const MARCA = Symbol.for('pokedeck.tier.gancho');
     if (window[MARCA]) return;
     window[MARCA] = true;
     const vistos = new Set(), especiesVistas = new Set();
+    const TIERS = ['C', 'B', 'A', 'S']; // o D é o comum e nunca avisa
+    let tierFn = null, ligado = false;
+    const lidos = new Set(); // arquivos do jogo já olhados: não precisa ler de novo na próxima volta
+    const pego = (ev) => {
+      if (ev.kind !== 'throw' || ev.caught !== true || !ev.iv || !tierFn) return;
+      const tier = tierFn(ev);
+      if (!TIERS.includes(tier)) return;
+      document.dispatchEvent(new CustomEvent('pokedeck:tierPego', { detail: JSON.stringify({ sp: String(ev.sp || ''), tier, nivel: Number.isFinite(ev.lv) ? ev.lv : null, shiny: ev.shiny === true }) }));
+    };
     const ver = (c) => {
       if (!c || c.kind !== 'monster' || c.figurante === true) return;
       // Pra aba ⚔ Tipos: a espécie de cada selvagem que aparece (só o nome; os de treinador ficam de fora).
@@ -528,10 +539,10 @@ const { ipcRenderer, webFrame } = require('electron');
         const sp = [c.species, c.speciesId, c.pokeSpecies, c.sp, c.pokeId].find((x) => typeof x === 'string') || '';
         document.dispatchEvent(new CustomEvent('pokedeck:selvagem', { detail: JSON.stringify({ nome: String(c.name || ''), sp }) }));
       }
-      if (c.pokeTier !== 'S' || vistos.has(c.id)) return;
+      if (!TIERS.includes(c.pokeTier) || vistos.has(c.id)) return;
       vistos.add(c.id);
-      if (vistos.size > 500) vistos.delete(vistos.values().next().value);
-      document.dispatchEvent(new CustomEvent('pokedeck:tierS', { detail: JSON.stringify({ id: c.id, nome: String(c.name || ''), nivel: Number.isFinite(c.level) ? c.level : null, shiny: c.pokeShiny === true }) }));
+      if (vistos.size > 2000) vistos.delete(vistos.values().next().value);
+      document.dispatchEvent(new CustomEvent('pokedeck:tierVisto', { detail: JSON.stringify({ id: c.id, tier: c.pokeTier, nome: String(c.name || ''), nivel: Number.isFinite(c.level) ? c.level : null, shiny: c.pokeShiny === true }) }));
     };
     const escutar = (o) => o.messages$.subscribe((m) => {
       try {
@@ -541,6 +552,7 @@ const { ipcRenderer, webFrame } = require('electron');
           if (Number.isFinite(m.rawExperience) && ms > 60000) document.dispatchEvent(new CustomEvent('pokedeck:analisador', { detail: JSON.stringify({ raw: m.rawExperience, ms }) }));
           return;
         }
+        if (m.type === 'poke-event') { if (m.event) pego(m.event); return; }
         if (m.type === 'creature-appear') ver(m.creature);
         else if (m.type === 'creature-resync' && Array.isArray(m.creatures)) m.creatures.forEach(ver);
       } catch {}
@@ -551,29 +563,40 @@ const { ipcRenderer, webFrame } = require('electron');
         const urls = [...new Set(performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(location.origin) && /\.js(\?|$)/.test(u)))];
         let cls = null;
         for (const u of urls) {
+          if (lidos.has(u)) continue;
           let txt = ''; try { txt = await (await fetch(u, { cache: 'force-cache' })).text(); } catch { continue; }
-          if (!(txt.includes('resolveServerUrl') && txt.includes('messages$'))) continue;
+          const ehSocket = !ligado && txt.includes('resolveServerUrl') && txt.includes('messages$');
+          const ehDados = !tierFn && txt.includes('dex:1,name:"Bulbasaur"');
+          if (!ehSocket && !ehDados) { lidos.add(u); continue; }
           try {
             const mod = await import(u);
-            for (const v of Object.values(mod)) if (typeof v === 'function' && v.prototype && typeof v.prototype.resolveServerUrl === 'function' && typeof v.prototype.send === 'function') cls = v;
+            for (const v of Object.values(mod)) {
+              if (typeof v !== 'function') continue;
+              if (ehSocket && v.prototype && typeof v.prototype.resolveServerUrl === 'function' && typeof v.prototype.send === 'function') cls = v;
+              if (ehDados && /^function [\w$]+\(([\w$]+)\)\{return \1\?\.iv\?[\w$]+\(\1\)\.tier:null\}$/.test(String(v))) tierFn = v;
+            }
+            lidos.add(u);
           } catch {}
-          if (cls) break;
+          if ((cls || ligado) && tierFn) break;
         }
-        if (cls) {
+        if (cls && !ligado) {
+          ligado = true;
           // A instância é pega na próxima mensagem que o jogo manda (o ping, a cada 5 s); o send original volta na hora.
           const original = cls.prototype.send;
           cls.prototype.send = function () { cls.prototype.send = original; escutar(this); return original.apply(this, arguments); };
-          return;
         }
+        if (ligado && tierFn) return;
         await dorme(10000);
       }
     })();
   }
-  function vigiarTierS() {
-    document.addEventListener('pokedeck:tierS', (e) => {
+  function vigiarTier() {
+    const mandar = (canal) => (e) => {
       let d; try { d = JSON.parse(e.detail); } catch { return; }
-      ipcRenderer.send('game:tierS', { nome: String(d.nome || '').slice(0, 40), nivel: d.nivel, shiny: !!d.shiny, local: localAtual() });
-    });
+      ipcRenderer.send(canal, { tier: String(d.tier || ''), nome: String(d.nome || '').slice(0, 40), sp: String(d.sp || '').slice(0, 40), nivel: d.nivel, shiny: !!d.shiny, local: localAtual() });
+    };
+    document.addEventListener('pokedeck:tierVisto', mandar('game:tierVisto'));
+    document.addEventListener('pokedeck:tierPego', mandar('game:tierPego'));
     webFrame.executeJavaScript('(' + tierGancho.toString() + ')()').catch(() => {});
   }
 
@@ -767,7 +790,7 @@ const { ipcRenderer, webFrame } = require('electron');
     setInterval(() => { try { enviarLeitura(); } catch {} }, 5000);
     setInterval(() => { try { encaixarEco(); } catch {} }, 1000);
     setTimeout(() => { try { enviarLeitura(); } catch {} }, 1500);
-    setTimeout(() => { try { vigiarTierS(); } catch {} }, 3000);
+    setTimeout(() => { try { vigiarTier(); } catch {} }, 3000);
     setTimeout(() => { iniciarCamera().catch(() => {}); }, 3000);
     setTimeout(() => { iniciarTipos().catch(() => {}); }, 2000);
   }

@@ -504,7 +504,9 @@ function renderAjustes() {
     sw('aj-pc', state.iniciarComPC, 'Abrir junto com o Windows', 'Abre escondido na bandeja, já com as contas caçando.'),
     sw('aj-nivel', state.avisos.nivel, 'Avisar quando subir de nível', 'Uma notificação do Windows com o nível novo.'),
     sw('aj-shiny', state.avisos.shiny, 'Avisar quando capturar um shiny', 'Só os shinys que as suas contas pegam, não os que outras pessoas do servidor pegam.'),
-    sw('aj-tiers', state.avisos.tierS !== false, 'Avisar quando aparecer um selvagem Tier S', 'Notificação do Windows com som quando um Tier S (1 em 100.000) aparece na caçada de uma das suas contas.'),
+    sel('aj-tiermin', state.avisos.tierMin || 'A', [['S', 'Só Tier S'], ['A', 'Tier A ou melhor'], ['B', 'Tier B ou melhor'], ['C', 'Tier C ou melhor']], '★ Avisar pokémon raro a partir de', 'Vale pros dois avisos abaixo, em todas as contas. No jogo o S é 1 em 4.096, o A 1 em 256, o B 1 em 16 e o C 1 em 4: com B ou C o aviso toca muito.'),
+    sw('aj-tiers', state.avisos.tierS !== false, '★ Avisar quando aparecer', 'Notificação do Windows com som quando um selvagem desse tier aparece na caçada de uma das suas contas.'),
+    sw('aj-tierpego', state.avisos.tierPego !== false, '★ Avisar quando capturar', 'Notificação do Windows com som quando uma das suas contas captura um pokémon desse tier.'),
     sw('aj-caiu', state.avisos.caiu, 'Avisar se uma conta sair do jogo', 'Se a página da conta ficar 2 min sem mostrar o jogo.'),
     '<h2 class="sec">Mapa</h2>',
     (() => { const pct = Math.round((1 / (state.camera || 1) - 1) * 100); return `<div class="item"><div class="grow"><b>🔭 Câmera do mapa: <span id="aj-camera-txt">${pct ? pct + '% mais longe' : 'normal'}</span></b><small>Arraste, ou gire a rodinha do mouse em cima do mapa, pra afastar a câmera em todas as contas, de 0 (normal) a 100% mais longe (o dobro de mapa pra cada lado). Só muda o desenho na tela. Os nomes e as barras de vida ficam menores.</small></div><input type="range" class="range" id="aj-camera" min="0" max="100" step="5" value="${pct}"></div>`; })(),
@@ -534,6 +536,8 @@ function renderAjustes() {
   on('#aj-nivel', (v) => act('deck:settings', { avisos: { nivel: v } }));
   on('#aj-shiny', (v) => act('deck:settings', { avisos: { shiny: v } }));
   on('#aj-tiers', (v) => act('deck:settings', { avisos: { tierS: v } }));
+  on('#aj-tierpego', (v) => act('deck:settings', { avisos: { tierPego: v } }));
+  $('#aj-tiermin').addEventListener('change', (e) => act('deck:settings', { avisos: { tierMin: e.target.value } }));
   on('#aj-caiu', (v) => act('deck:settings', { avisos: { caiu: v } }));
   on('#aj-tipos', (v) => act('deck:settings', { tiposNoJogo: v }));
   on('#aj-recon', (v) => act('deck:settings', { vigia: { reconectar: v } }));
