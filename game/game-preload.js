@@ -13,6 +13,60 @@ const { ipcRenderer, webFrame } = require('electron');
   const host = location.hostname.replace(/^www\./, '');
   if (!/(^|\.)pokehunt\.com\.br$/.test(host) && !/^(localhost|127\.0\.0\.1)$/.test(host)) return;
 
+  // ---------- 0) 🍃 Otimização ----------
+  // Tem que rodar antes dos arquivos do jogo: ele lê as opções de imagem uma vez, ao abrir. São as mesmas opções da
+  // janela Opções › Imagem do jogo (qualidade mínima tira a sombra, o clima, a luz do dia e as partículas). O que você
+  // usava fica guardado e volta quando o modo é desligado.
+  const OTIM_ANTES = 'pokedeck-otim-antes';
+  const OTIM_PREFS = {
+    'pokemu-pc-fraco': '1', 'pokemu-opt-quality': '0', 'pokemu-opt-fpsCap': '30', 'pokemu-opt-dayNight': '0', 'pokemu-opt-weather': '0',
+    'pokemu-opt-huntWeather': '0', 'pokemu-opt-moveMarks': '0', 'pokemu-opt-stepFx': '0', 'pokemu-opt-shake': '0', 'pokemu-opt-ceremony': '0',
+  };
+  function otimPreferencias(ligado) {
+    const guardado = localStorage.getItem(OTIM_ANTES);
+    if (ligado) {
+      if (guardado === null) localStorage.setItem(OTIM_ANTES, JSON.stringify(Object.fromEntries(Object.keys(OTIM_PREFS).map((k) => [k, localStorage.getItem(k)]))));
+      for (const [k, v] of Object.entries(OTIM_PREFS)) localStorage.setItem(k, v);
+    } else if (guardado !== null) {
+      let antes = {}; try { antes = JSON.parse(guardado) || {}; } catch {}
+      for (const k of Object.keys(OTIM_PREFS)) if (typeof antes[k] === 'string') localStorage.setItem(k, antes[k]); else localStorage.removeItem(k);
+      localStorage.removeItem(OTIM_ANTES);
+    }
+  }
+  // O jogo guarda na memória até 256 MB de folhas de sprites já abertas (384 x 384, uns 0,6 MB cada). Aqui o limite
+  // desce pra 64 MB: as que saíram são abertas de novo quando o mapa precisa. Não manda nada pro jogo.
+  function otimGancho() {
+    const FOLHA = 384 * 384 * 4, LIMITE = 64 * 1024 * 1024;
+    const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
+    const lidos = new Set();
+    (async () => {
+      for (let volta = 0; volta < 60; volta++) {
+        const urls = [...new Set(performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(location.origin) && /\.js(\?|$)/.test(u)))];
+        for (const u of urls) {
+          if (lidos.has(u)) continue;
+          let txt = ''; try { txt = await (await fetch(u, { cache: 'force-cache' })).text(); } catch { continue; }
+          lidos.add(u);
+          if (!txt.includes('evictOverBudget(){')) continue;
+          let mod; try { mod = await import(u); } catch { continue; }
+          for (const v of Object.values(mod)) {
+            const p = typeof v === 'function' && v.prototype;
+            if (!p || typeof p.evictOverBudget !== 'function') continue;
+            const original = p.evictOverBudget;
+            p.evictOverBudget = function () {
+              original.call(this);
+              if (!(this.cache instanceof Map)) return;
+              for (const k of this.cache.keys()) { if (!(this.cacheBytes > LIMITE)) break; this.cache.delete(k); this.cacheBytes -= FOLHA; }
+            };
+            return;
+          }
+        }
+        await dorme(5000);
+      }
+    })();
+  }
+  const otimLigado = ipcRenderer.sendSync('game:otim') === true;
+  try { otimPreferencias(otimLigado); } catch {}
+
   // ---------- Utilitários ----------
   const fmtNum = (n) => Math.round(n).toLocaleString('pt-BR');
   const isVisible = (el) => el && el.getClientRects().length > 0;
@@ -792,6 +846,7 @@ const { ipcRenderer, webFrame } = require('electron');
     setTimeout(() => { try { enviarLeitura(); } catch {} }, 1500);
     setTimeout(() => { try { vigiarTier(); } catch {} }, 3000);
     setTimeout(() => { iniciarCamera().catch(() => {}); }, 3000);
+    if (otimLigado) setTimeout(() => { webFrame.executeJavaScript('(' + otimGancho.toString() + ')()').catch(() => {}); }, 1000);
     setTimeout(() => { iniciarTipos().catch(() => {}); }, 2000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar, { once: true });

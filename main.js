@@ -329,7 +329,7 @@ function notify(title, body) {
 // ---------- Contas (páginas do jogo) ----------
 const partitionOf = (id) => `persist:ph-${id}`;
 const prepared = new WeakSet();
-function prepareSession(ses) {
+function prepareSession(ses, id) {
   if (prepared.has(ses)) return;
   prepared.add(ses);
   // Garante o user agent original no login do Google. Só os pedidos do Google passam por aqui; os dos outros sites, não.
@@ -338,6 +338,11 @@ function prepareSession(ses) {
     const h = d.requestHeaders;
     if (GOOGLE.test(hostOf(d.url))) h['User-Agent'] = ORIGINAL_UA;
     cb({ requestHeaders: h });
+  });
+  // 🍃 Otimização: o jogo abre as músicas inteiras na memória (até uns 40 MB cada) mesmo com a conta muda. Muda, elas nem são baixadas.
+  ses.webRequest.onBeforeRequest({ urls: ['ogg', 'mp3'].map((x) => `*://${new URL(GAME).hostname}/assets/pokemon/*.${x}*`) }, (_d, cb) => {
+    const a = account(id);
+    cb({ cancel: !!a && !!a.otim && a.muted !== false });
   });
   ses.setPermissionRequestHandler((_wc, perm, cb) => cb(['notifications', 'clipboard-sanitized-write', 'fullscreen'].includes(perm)));
   manterLogin(ses);
@@ -366,7 +371,7 @@ function manterLogin(ses) {
 function openAccount(a) {
   if (views.has(a.id)) return views.get(a.id);
   const ses = session.fromPartition(partitionOf(a.id));
-  prepareSession(ses);
+  prepareSession(ses, a.id);
   const v = new WebContentsView({ webPreferences: { partition: partitionOf(a.id), preload: path.join(__dirname, 'game', 'game-preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false, spellcheck: false } });
   v.setBackgroundColor('#090a10');
   views.set(a.id, v);
@@ -381,10 +386,10 @@ function openAccount(a) {
   wc.on('will-navigate', (e, url) => { if (!trusted(url)) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url); } });
   wc.on('dom-ready', () => {
     if (isGame(wc.getURL())) wc.insertCSS(OVERLAY_CSS).catch(() => {});
-    semAnimacao.delete(a.id); // a página nova não tem mais o CSS de antes
+    semAnimacao.delete(a.id); otimCss.delete(a.id); // a página nova não tem mais o CSS de antes
     aplicarFundo(a.id);
   });
-  wc.on('did-start-loading', () => { carregouEm.set(a.id, Date.now()); ecoCss.delete(a.id); semAnimacao.delete(a.id); }); // página nova: o CSS inserido sumiu
+  wc.on('did-start-loading', () => { carregouEm.set(a.id, Date.now()); ecoCss.delete(a.id); semAnimacao.delete(a.id); otimCss.delete(a.id); }); // página nova: o CSS inserido sumiu
   wc.on('did-finish-load', () => { aplicarFundo(a.id); });
   // o aviso fica pelo menos 4 s, pra dar tempo de ver (a página do jogo carrega rápido e depois entra sozinha)
   wc.on('did-stop-loading', () => { const t = recarregando.get(a.id); if (t) setTimeout(() => { if (recarregando.get(a.id) === t && recarregando.delete(a.id)) pushState(); }, Math.max(0, 4000 - (Date.now() - t))); });
@@ -434,8 +439,51 @@ function layout() {
 }
 
 // ---------- Economia: contas no fundo sem som e sem animações ----------
-const NO_ANIM_CSS = '*, *::before, *::after { animation: none !important; transition: none !important; }';
+// 1 ms em vez de "none": o jogo só apaga da página alguns efeitos (números de dano, bolas) quando a animação termina.
+// Com "none" ela nunca termina e eles iam se acumulando na memória.
+const NO_ANIM_CSS = '*, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; transition-delay: 0s !important; }';
 const semAnimacao = new Map(); // id -> chave do CSS inserido
+
+// ---------- 🍃 Otimização (por conta) ----------
+// O jogo inteiro na tela, com o mínimo de efeitos e de memória: as opções de imagem do jogo no mínimo e menos sprites
+// guardados (game-preload.js), a interface sem sombra, vidro e animação (game/otim.css), sem carregar os sons da conta
+// que está muda (prepareSession) e uma faxina que solta a memória parada sem recarregar (faxinaOtim).
+// O jogo só lê essas opções ao abrir, então ligar ou desligar recarrega a conta.
+const OTIM_CSS = fs.readFileSync(path.join(__dirname, 'game', 'otim.css'), 'utf8');
+const otimCss = new Map(); // id -> chave do CSS inserido
+function mudarOtim(a, on) {
+  if (!!a.otim === !!on) return false;
+  a.otim = !!on;
+  saveConfig();
+  return true;
+}
+// Pede ao Chromium pra recolher o lixo do JavaScript da página e soltar os caches (imagens, vídeo), como ele faz
+// quando o PC está ficando sem memória. A página não recarrega e a caçada nem percebe.
+const FAXINA_MS = 5 * 60 * 1000;
+const faxinaEm = new Map(); // id -> última faxina
+let faxinando = false;
+async function faxinaOtim() {
+  if (faxinando) return;
+  faxinando = true;
+  try {
+    const agora = Date.now();
+    let ultima = null;
+    for (const [id, v] of views) {
+      const a = account(id), l = leituras.get(id), wc = v.webContents;
+      if (!a || !a.otim || !l || !l.logado || desafio.has(id) || wc.isDestroyed() || wc.isLoading() || wc.debugger.isAttached()) continue;
+      if (agora - (carregouEm.get(id) || 0) < 60000 || agora - (faxinaEm.get(id) || 0) < FAXINA_MS) continue;
+      faxinaEm.set(id, agora);
+      await comDepurador(wc, 'HeapProfiler.collectGarbage');
+      ultima = wc;
+    }
+    // O aviso de pouca memória vale pro app inteiro: basta um por rodada.
+    if (ultima && !ultima.isDestroyed()) await comDepurador(ultima, 'Memory.simulatePressureNotification', { level: 'critical' });
+  } finally { faxinando = false; }
+}
+async function comDepurador(wc, comando, dados = {}) {
+  try { wc.debugger.attach('1.3'); await wc.debugger.sendCommand(comando, dados); } catch {}
+  try { if (!wc.isDestroyed() && wc.debugger.isAttached()) wc.debugger.detach(); } catch {}
+}
 
 // ---------- Economia de energia (🔋) ----------
 // Mostra só Equipe, Esta Sessão e a caçada (game/eco.css), some com o mapa e deixa o laço de desenho do jogo
@@ -511,12 +559,17 @@ function aplicarFundo(id) {
   if (Math.abs(wc.getZoomFactor() - zoom) > 0.001) wc.setZoomFactor(zoom);
   aplicarEco(id, querEco(a, visivel));
   const quer = config.economia.fundoSemAnimacao && !visivel && isGame(wc.getURL()) && !desafio.has(id);
-  if (quer && !semAnimacao.has(id)) {
-    semAnimacao.set(id, null);
-    wc.insertCSS(NO_ANIM_CSS).then((k) => { if (semAnimacao.has(id)) semAnimacao.set(id, k); else wc.removeInsertedCSS(k).catch(() => {}); }).catch(() => semAnimacao.delete(id));
-  } else if (!quer && semAnimacao.has(id)) {
-    const k = semAnimacao.get(id);
-    semAnimacao.delete(id);
+  ligarCss(semAnimacao, id, wc, NO_ANIM_CSS, quer);
+  ligarCss(otimCss, id, wc, OTIM_CSS, !!a.otim && isGame(wc.getURL()) && !desafio.has(id));
+}
+// Põe ou tira um CSS da página de uma conta; o mapa guarda a chave (null enquanto insere).
+function ligarCss(mapa, id, wc, css, quer) {
+  if (quer && !mapa.has(id)) {
+    mapa.set(id, null);
+    wc.insertCSS(css).then((k) => { if (mapa.has(id)) mapa.set(id, k); else wc.removeInsertedCSS(k).catch(() => {}); }).catch(() => mapa.delete(id));
+  } else if (!quer && mapa.has(id)) {
+    const k = mapa.get(id);
+    mapa.delete(id);
     if (k) wc.removeInsertedCSS(k).catch(() => {});
   }
 }
@@ -557,6 +610,7 @@ function medirMemoria() {
     memoria.set(id, mb);
   }
   verOtimizar();
+  faxinaOtim().catch(() => {});
   pushState();
 }
 
@@ -722,6 +776,7 @@ const idOfSender = (wc) => { for (const [id, v] of views) if (v.webContents === 
 // ---------- IPC ----------
 function setupIpc() {
   // Vindos das páginas do jogo
+  ipcMain.on('game:otim', (e) => { const a = account(idOfSender(e.sender)); e.returnValue = !!a && !!a.otim; }); // síncrono: tem que chegar antes de o jogo abrir
   ipcMain.on('game:leitura', (e, l) => { const id = idOfSender(e.sender); if (id) onLeitura(id, l); });
   ipcMain.on('game:recorde', (e, r) => { const id = idOfSender(e.sender); if (id) onRecorde(id, r); });
   ipcMain.handle('game:recordes', (e) => { const id = idOfSender(e.sender); return id ? recordesDa(id) : {}; });
@@ -827,6 +882,9 @@ function setupIpc() {
   });
   ipcMain.handle('deck:rename', (_e, id, name) => { const a = account(id); if (a && String(name || '').trim()) { a.name = String(name).trim().slice(0, 24); a.autoNome = false; saveConfig(); renomearRecordes(a); } return snapshot(); });
   ipcMain.handle('deck:eco', (_e, id, on) => { const a = account(id); if (a) { a.eco = !!on; saveConfig(); aplicarFundo(id); } return snapshot(); });
+  ipcMain.handle('deck:otim', (_e, id, on) => { const a = account(id); if (a && mudarOtim(a, on)) recarregar(id); return snapshot(); });
+  // Em todas: uma conta por vez, pela fila do 🧹, pra não tirar todas da caçada juntas.
+  ipcMain.handle('deck:otim:todas', (_e, on) => { for (const a of config.accounts) if (mudarOtim(a, on)) pedirLimpeza(a.id, 'você mudou a Otimização', true); return snapshot(); });
   ipcMain.handle('deck:mute', (_e, id, muted) => { const a = account(id); if (a) { a.muted = !!muted; saveConfig(); aplicarFundo(id); } return snapshot(); });
   ipcMain.handle('deck:zoom', (_e, id, z) => { const a = account(id); if (a) { a.zoom = Math.max(0.5, Math.min(1.5, Number(z) || 1)); saveConfig(); aplicarFundo(id); } return snapshot(); });
   ipcMain.handle('deck:reload', (_e, id) => { recarregar(id); return snapshot(); });

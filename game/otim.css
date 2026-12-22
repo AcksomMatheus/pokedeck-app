@@ -1,0 +1,7 @@
+/* PokeDeck: 🍃 modo Otimização. O jogo continua inteiro na tela (mapa, painéis e botões), só sem enfeite.
+   Os efeitos do mapa (sombras, clima, dia e noite, tremida) e as animações saem pelas próprias opções do jogo
+   (game-preload.js › otimPreferencias); aqui saem as sombras e o vidro embaçado da interface e as camadas de vídeo que eles criam.
+   Os "filter" ficam: o jogo usa pra deixar cinza ou em silhueta o que você ainda não tem. */
+*, *::before, *::after { backdrop-filter: none !important; will-change: auto !important; }
+/* Botões e campos ficam com a sombra: em vários, ela é a borda ou a marca de selecionado. */
+*:not(button, input, select, textarea, [role=button], [role=tab], [aria-pressed], [aria-selected]) { box-shadow: none !important; }

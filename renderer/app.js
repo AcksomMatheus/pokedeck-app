@@ -80,6 +80,7 @@ function renderGrade() {
         ${memTag(a)}<span class="t-eta">${avisoCarga(a) ? avisoCarga(a) : l.eta ? `⏱${l.etaAprox ? '~' : ''}${esc(l.eta)}` : ''}</span>
         <button class="icon-btn mini" data-limpar="${esc(a.id)}" title="🧹 Limpar memória: limpa o cache e recarrega esta conta. O login continua e ela volta a caçar sozinha.">🧹</button>
         <button class="icon-btn mini" data-reload="${esc(a.id)}" title="Recarregar a página desta conta (o login continua salvo). F5 ou Ctrl+R também recarregam a conta clicada.">⟳</button>
+        <button class="icon-btn mini${a.otim ? ' on' : ''}" data-otim="${esc(a.id)}" title="${dicaOtim(a)}">🍃</button>
         <button class="icon-btn mini${a.eco ? ' on' : ''}" data-eco="${esc(a.id)}" title="${a.eco ? 'Desligar a Economia de energia' : 'Economia de energia: só Equipe, Esta Sessão e a caçada'}">🔋</button>
         <button class="icon-btn mini" data-mute="${esc(a.id)}" title="${a.muted ? 'Ligar o som' : 'Tirar o som'}">${a.muted ? '🔇' : '🔊'}</button>
         ${emDestaque() && !grande ? `<button class="icon-btn mini" data-grande="${esc(a.id)}" title="Pôr esta conta no lugar grande">⇱</button>` : ''}<button class="icon-btn mini" data-so="${esc(a.id)}" title="Ver só esta conta">⤢</button></div>
@@ -89,6 +90,7 @@ function renderGrade() {
   area.querySelectorAll('[data-grande]').forEach((b) => b.addEventListener('click', () => act('deck:destaque', b.dataset.grande)));
   area.querySelectorAll('[data-limpar]').forEach((b) => b.addEventListener('click', () => act('deck:limpar', b.dataset.limpar)));
   area.querySelectorAll('[data-reload]').forEach((b) => b.addEventListener('click', () => act('deck:reload', b.dataset.reload)));
+  area.querySelectorAll('[data-otim]').forEach((b) => b.addEventListener('click', () => { const a = state.accounts.find((x) => x.id === b.dataset.otim); if (a) act('deck:otim', a.id, !a.otim); }));
   area.querySelectorAll('[data-eco]').forEach((b) => b.addEventListener('click', () => { const a = state.accounts.find((x) => x.id === b.dataset.eco); if (a) act('deck:eco', a.id, !a.eco); }));
   area.querySelectorAll('[data-mute]').forEach((b) => b.addEventListener('click', () => { const a = state.accounts.find((x) => x.id === b.dataset.mute); if (a) act('deck:mute', a.id, !a.muted); }));
 }
@@ -221,6 +223,7 @@ const fmtMem = (mb) => (mb >= 1000 ? (mb / 1024).toFixed(1).replace('.', ',') + 
 const memAlta = (mb) => { const lim = (state.economia && state.economia.otimizarMb) || 1200; return mb > lim; };
 const memTag = (a) => (a.memMb ? `<span class="mem${memAlta(a.memMb) ? ' alta' : ''}" title="Memória que a página desta conta está usando. Acima do limite, o PokeDeck limpa sozinho (Ajustes › Economia).">${fmtMem(a.memMb)}</span>` : '');
 const avisoCarga = (a) => (a.limpando === 'agora' ? '<span class="recarregando">🧹 Limpando...</span>' : a.limpando === 'fila' ? '<span class="dim">🧹 na fila</span>' : a.carregando ? '<span class="recarregando">⟳ Recarregando...</span>' : '');
+const dicaOtim = (a) => (a.otim ? 'Desligar a Otimização (os efeitos do jogo voltam como estavam). A conta recarrega.' : 'Otimização: o jogo inteiro, sem sombras nem efeitos, usando menos memória. A conta recarrega e volta a caçar sozinha.');
 function renderToolbar() {
   if (emGrade()) {
     const n = state.accounts.length;
@@ -238,6 +241,7 @@ function renderToolbar() {
     <span class="grow" id="tb-info">${esc(info)}</span>
     <button class="icon-btn estrela${principal ? ' on' : ''}" id="tb-star" title="${principal ? 'Deixar de ser a conta principal' : 'Marcar como conta principal: fica em primeiro e abre selecionada'}">${principal ? '★' : '☆'}</button>
     <select id="tb-zoom" title="Zoom da página">${opcoesZoom(a.zoom)}</select>
+    <button class="icon-btn${a.otim ? ' on' : ''}" id="tb-otim" title="${dicaOtim(a)}">🍃</button>
     <button class="icon-btn${a.eco ? ' on' : ''}" id="tb-eco" title="${a.eco ? 'Desligar a Economia de energia (volta o jogo inteiro)' : 'Economia de energia: mostra só Equipe, Esta Sessão e a caçada, sem o mapa, e gasta menos o PC'}">🔋</button>
     <button class="icon-btn" id="tb-mute" title="${a.muted ? 'Ligar o som' : 'Tirar o som'}">${a.muted ? '🔇' : '🔊'}</button>
     <button class="btn ghost sm" id="tb-limpar" title="Limpa o cache e recarrega esta conta. O login continua e ela volta a caçar sozinha.">🧹 Limpar memória</button>
@@ -247,6 +251,7 @@ function renderToolbar() {
   $('#tb-star').onclick = () => act('deck:principal', a.id);
   $('#tb-zoom').onchange = (e) => act('deck:zoom', a.id, Number(e.target.value));
   $('#tb-mute').onclick = () => act('deck:mute', a.id, !a.muted);
+  $('#tb-otim').onclick = () => act('deck:otim', a.id, !a.otim);
   $('#tb-eco').onclick = () => act('deck:eco', a.id, !a.eco);
   $('#tb-reload').onclick = () => act('deck:reload', a.id);
   $('#tb-limpar').onclick = () => act('deck:limpar', a.id);
@@ -517,6 +522,7 @@ function renderAjustes() {
     sw('aj-trava', state.vigia.reabrirTravada, 'Reabrir sozinho a conta que travar', 'Se a página parar de responder por 2 min ou fechar sozinha, o PokeDeck abre de novo (no máximo uma vez a cada 5 min).'),
     sw('aj-travou', state.avisos.travou, 'Avisar quando reabrir uma conta', 'Uma notificação dizendo qual conta foi reaberta e por quê.'),
     '<h2 class="sec">Economia</h2>',
+    sw('aj-otim', state.accounts.length > 0 && state.accounts.every((a) => a.otim), '🍃 Otimização em todas as contas', 'O jogo inteiro na tela, com o mínimo de memória: sem sombras, clima, dia e noite nem animações, a 30 quadros por segundo, e sem carregar os sons das contas mudas. Ligar ou desligar recarrega as contas, uma por vez. Dá pra usar junto com a 🔋 e também ligar só numa conta, pelo botão 🍃.'),
     sw('aj-fsom', state.economia.fundoSemSom, 'Contas no fundo sem som', 'Só toca o som da conta que está na tela. As outras continuam caçando.'),
     sw('aj-ecofundo', state.economia.ecoFundo, '🔋 Economia de energia nas contas no fundo', 'As contas que não estão na tela ficam só com Equipe, Esta Sessão e a caçada, sem o mapa. A caçada continua normal. Em cada conta também dá pra ligar pelo botão 🔋.'),
     sel('aj-ecotam', state.economia.tamanho || 'medio', [['pequeno', 'Pequeno'], ['medio', 'Médio'], ['grande', 'Grande']], '🔋 Tamanho dos painéis', 'Até que tamanho a Equipe, a Esta Sessão e a caçada crescem na conta grande ou sozinha. Nos quadros pequenos eles só ocupam o quadro.'),
@@ -543,6 +549,7 @@ function renderAjustes() {
   on('#aj-recon', (v) => act('deck:settings', { vigia: { reconectar: v } }));
   on('#aj-trava', (v) => act('deck:settings', { vigia: { reabrirTravada: v } }));
   on('#aj-travou', (v) => act('deck:settings', { avisos: { travou: v } }));
+  on('#aj-otim', (v) => act('deck:otim:todas', v));
   on('#aj-fsom', (v) => act('deck:settings', { economia: { fundoSemSom: v } }));
   on('#aj-ecofundo', (v) => act('deck:settings', { economia: { ecoFundo: v } }));
   on('#aj-fanim', (v) => act('deck:settings', { economia: { fundoSemAnimacao: v } }));
