@@ -364,7 +364,7 @@ body.com-upd #pages { top: 44px; }
 .solta-aviso .row { justify-content: center; }
 .tab.solta { opacity: .7; }
 /* Com 12 abas, o menu lateral aperta quando a janela é baixa */
-@media (max-height: 780px) { #rail { gap: 1px; padding: 8px 0; } .logo { margin-bottom: 4px; } .nav { padding: 4px 0 2px; } }
+@media (max-height: 900px) { #rail { gap: 1px; padding: 8px 0; } .logo { margin-bottom: 4px; } .nav { padding: 4px 0 2px; } }
 /* Quadros pequenos do Destaque: quem encolhe é o nome, os botões ficam sempre inteiros */
 .cel-cab .icon-btn { flex: none; }
 .cel.pequena .cel-cab { gap: 4px; }
