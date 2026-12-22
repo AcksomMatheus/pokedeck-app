@@ -1,7 +1,7 @@
 {
   "name": "pokedeck",
   "productName": "PokeDeck",
-  "version": "0.7.5",
+  "version": "0.7.6",
   "description": "Pokehunt num app só: suas contas, tempo pro próximo nível e recordes de XP/h por local.",
   "author": "AcksomMatheus",
   "license": "MIT",
@@ -25,6 +25,7 @@
     "files": [
       "main.js",
       "tipos.js",
+      "extensoes.js",
       "tipos.json",
       "especies.json",
       "preload.js",
@@ -68,6 +69,8 @@
     ]
   },
   "dependencies": {
+    "adm-zip": "^0.6.1",
+    "electron-chrome-extensions": "4.10.0",
     "electron-updater": "^6.8.11"
   }
 }

@@ -10,6 +10,7 @@ const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
 const tipos = require('./tipos');
+const { criarExtensoes } = require('./extensoes');
 
 // Jogo rodando mesmo com a janela minimizada ou escondida na bandeja.
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
@@ -227,6 +228,7 @@ function verBomDia() {
 
 // ---------- Janela ----------
 let win = null, tray = null, quitting = false;
+let extensoes = null; // 🧩 extensões do Chrome de cada conta (extensoes.js)
 const views = new Map();     // id -> WebContentsView
 const leituras = new Map();  // id -> última leitura da conta
 const logadoDesde = new Map(); // id -> desde quando a conta está logada sem parar
@@ -240,7 +242,7 @@ function snapshot() {
     accounts: config.accounts.map((a) => ({ ...a, leitura: leituras.get(a.id) || null, logadoDesde: logadoDesde.get(a.id) || null, memMb: memoria.get(a.id) || null, shinys: shinysDaConta(a.id), carregando: recarregando.has(a.id), limpando: limpandoAgora === a.id ? 'agora' : filaLimpar.some((f) => f.id === a.id) ? 'fila' : null })),
     selected: config.selected, max: MAX_ACCOUNTS, principal: config.principal,
     bandeja: config.bandeja, iniciarComPC: config.iniciarComPC, avisos: config.avisos,
-    grade: config.grade, zoomGrade: config.zoomGrade, gradeModo: config.gradeModo, destaque: destaqueId(), vigia: config.vigia, economia: config.economia, camera: config.camera || 1, tiposNoJogo: config.tiposNoJogo !== false,
+    grade: config.grade, zoomGrade: config.zoomGrade, gradeModo: config.gradeModo, destaque: destaqueId(), vigia: config.vigia, economia: config.economia, camera: config.camera || 1, tiposNoJogo: config.tiposNoJogo !== false, extensoes: extensoes ? extensoes.snapshot() : null,
     versao: app.getVersion(),
   };
 }
@@ -407,7 +409,11 @@ function openAccount(a) {
     if (input.type !== 'keyDown') return;
     if (input.key === 'F5' || (input.control && input.key.toLowerCase() === 'r')) { e.preventDefault(); recarregar(a.id); }
   });
-  wc.loadURL(GAME);
+  extensoes.abriuPagina(a.id, wc);
+  // As extensões da conta carregam antes da página, senão só valeriam depois de recarregar.
+  const esperar = extensoes.preparar(a.id);
+  if (esperar) esperar.then(() => { if (!wc.isDestroyed()) wc.loadURL(GAME).catch(() => {}); });
+  else wc.loadURL(GAME);
   layout();
   return v;
 }
@@ -876,6 +882,7 @@ function setupIpc() {
     fixarPrincipal();
     if (config.selected === id) config.selected = config.accounts[0] ? config.accounts[0].id : null;
     saveConfig();
+    extensoes.contaSaiu(id);
     try { await session.fromPartition(partitionOf(id)).clearStorageData(); } catch {}
     layout();
     return snapshot();
@@ -982,6 +989,7 @@ app.whenReady().then(() => {
   if (!diario.dias || typeof diario.dias !== 'object') diario = { dias: {} };
   setupIpc();
   setupIpcAtualizacao();
+  extensoes = criarExtensoes({ app, ipcMain, dialog, shell, session, Menu, BrowserWindow, WebContentsView, readJson, writeJson, pushState, account, contas: () => config.accounts, views, partitionOf, hostJogo: GAME_HOST, icone: fs.existsSync(ICON) ? ICON : undefined, janela: () => (win && !win.isDestroyed() ? win : null) });
   createWindow();
   try { createTray(); } catch {}
   win.on('resize', layout);

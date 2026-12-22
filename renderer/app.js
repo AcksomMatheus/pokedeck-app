@@ -239,6 +239,7 @@ function renderToolbar() {
   const principal = state.principal === a.id;
   $('#toolbar').innerHTML = `
     <span class="grow" id="tb-info">${esc(info)}</span>
+    ${typeof botoesExt === 'function' ? botoesExt(a.id) : ''}
     <button class="icon-btn estrela${principal ? ' on' : ''}" id="tb-star" title="${principal ? 'Deixar de ser a conta principal' : 'Marcar como conta principal: fica em primeiro e abre selecionada'}">${principal ? '★' : '☆'}</button>
     <select id="tb-zoom" title="Zoom da página">${opcoesZoom(a.zoom)}</select>
     <button class="icon-btn${a.otim ? ' on' : ''}" id="tb-otim" title="${dicaOtim(a)}">🍃</button>
@@ -248,6 +249,7 @@ function renderToolbar() {
     <button class="btn ghost sm" id="tb-reload" title="Recarregar a página desta conta (o login continua salvo). Atalho: F5 ou Ctrl+R com a conta clicada.">${a.carregando ? '⟳ Recarregando...' : '⟳ Recarregar'}</button>
     <button class="btn ghost sm" id="tb-rename">Renomear</button>
     <button class="btn ghost sm" id="tb-remove">Remover</button>`;
+  $('#toolbar').querySelectorAll('[data-ext]').forEach((b) => { b.onclick = () => clicarExt(a.id, b); });
   $('#tb-star').onclick = () => act('deck:principal', a.id);
   $('#tb-zoom').onchange = (e) => act('deck:zoom', a.id, Number(e.target.value));
   $('#tb-mute').onclick = () => act('deck:mute', a.id, !a.muted);
@@ -583,6 +585,7 @@ function render() {
   if (page === 'wrapped') { renderWrapped(); carregarDiario(); }
   if (page === 'home') renderBomDia();
   if (page === 'tipos' && typeof renderTipos === 'function') renderTipos();
+  if (page === 'extensoes' && typeof renderExtensoes === 'function') renderExtensoes();
   if (page === 'ajustes' && !document.activeElement?.matches('#ajustes select, #ajustes input[type=range]')) renderAjustes();
 }
 // Leituras chegam a cada 5 s: redesenha só o que mostra números (sem mexer em campo sendo editado).
