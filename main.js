@@ -1004,30 +1004,24 @@ app.whenReady().then(() => {
 // Nunca fecha sozinho no meio da caçada: instala ao sair ou reiniciar pelo PokeDeck. Se ele fechou sem instalar
 // (o PC foi desligado, por exemplo), instala logo na próxima abertura, antes de você começar.
 // O portátil não consegue se substituir: nele a faixa só avisa e abre a página de download.
-// Onde procurar fica em package.json › build.publish (troque owner/repo lá). Para testar sem publicar nada,
+// Onde procurar fica em package.json › build.publish e em REPO, aqui embaixo (troque nos dois). Para testar sem publicar nada,
 // POKEDECK_UPDATE_URL aponta para uma pasta servida por http com o latest.yml e o instalador.
 const PORTATIL = !!process.env.PORTABLE_EXECUTABLE_FILE;
 let atualizacao = { fase: 'parado', versao: null, pct: 0, portatil: PORTATIL, instalarAoBaixar: false, erro: null, checadoEm: null, pagina: null };
 let updater = null, procurarAtualizacao = null;
-function paginaDeDownload() {
-  try {
-    const pub = [].concat(require('./package.json').build.publish || [])[0] || {};
-    if (pub.provider === 'github') return `https://github.com/${pub.owner}/${pub.repo}/releases/latest`;
-    if (pub.url) return pub.url;
-  } catch {}
-  return null;
-}
+// O instalador sai sem o bloco "build" do package.json, então o endereço fica aqui também (igual ao build.publish).
+const REPO = { owner: 'AcksomMatheus', repo: 'pokedeck-app' };
+const paginaDeDownload = () => `https://github.com/${REPO.owner}/${REPO.repo}/releases/latest`;
 function mudarAtualizacao(m) { atualizacao = { ...atualizacao, ...m }; send('deck:update', { ...atualizacao, versaoAtual: app.getVersion(), ativo: true }); }
 function iniciarAtualizacao() {
   const urlTeste = process.env.POKEDECK_UPDATE_URL;
   if (!app.isPackaged && !urlTeste) return; // rodando do código (npm start): sem atualização
   try { ({ autoUpdater: updater } = require('electron-updater')); } catch { return; }
-  atualizacao.pagina = paginaDeDownload() || urlTeste;
+  atualizacao.pagina = paginaDeDownload();
   if (urlTeste) {
     // Fora do app instalado, o electron-updater precisa de um app-update.yml: escrevemos um apontando pro teste.
     const yml = path.join(app.getPath('userData'), 'update-teste.yml');
-    const pub = [].concat(require('./package.json').build.publish || [])[0] || {};
-    fs.writeFileSync(yml, urlTeste === 'github' ? `provider: github\nowner: ${pub.owner}\nrepo: ${pub.repo}\nupdaterCacheDirName: pokedeck-updater-teste\n` : `provider: generic\nurl: ${urlTeste}\nupdaterCacheDirName: pokedeck-updater-teste\n`);
+    fs.writeFileSync(yml, urlTeste === 'github' ? `provider: github\nowner: ${REPO.owner}\nrepo: ${REPO.repo}\nupdaterCacheDirName: pokedeck-updater-teste\n` : `provider: generic\nurl: ${urlTeste}\nupdaterCacheDirName: pokedeck-updater-teste\n`);
     updater.forceDevUpdateConfig = true;
     updater.updateConfigPath = yml;
   }
