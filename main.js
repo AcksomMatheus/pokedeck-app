@@ -14,6 +14,7 @@ const { criarExtensoes } = require('./extensoes');
 const { criarAlbum } = require('./album');
 const { criarCapturas } = require('./capturas');
 const { criarMetas } = require('./metas');
+const { criarMini, arrumar: arrumarMini } = require('./mini');
 
 // Jogo rodando mesmo com a janela minimizada ou escondida na bandeja.
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
@@ -87,12 +88,13 @@ const DEFAULT_CONFIG = {
   tiposNoJogo: true,      // ⚔ tipos do pokémon em campo e dos selvagens da caçada, dentro do jogo
   atalhos: true,          // Ctrl+1 a Ctrl+4 trocam de conta
   camera: 1,              // câmera do mapa: 1 = normal, 0.5 = 100% mais longe (todas as contas)
+  mini: null,             // 🗔 mini painel flutuante (o padrão fica em mini.js)
   janela: null,
 };
 let config;
 // Recordes são de cada conta: "<id da conta>|<local>" -> { local, xph, rotulo, minutos, pokemon, nivel, shiny, img, quando, contaId, conta }
 let recordes = {};
-function saveConfig() { writeJson('pokedeck.json', config); }
+function saveConfig() { writeJson('pokedeck.json', config); if (mini) mini.atualizar(); }
 function saveRecordes() { writeJson('recordes.json', { recordes }); }
 const chaveLocal = (nome) => String(nome || '').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').slice(0, 80);
 const localDaChave = (k) => (k.includes('|') ? k.slice(k.indexOf('|') + 1) : k);
@@ -239,6 +241,7 @@ function verBomDia() {
 let win = null, tray = null, quitting = false;
 let capturas = null, metas = null; // histórico de capturas (capturas.js) e metas (metas.js)
 let album = null;     // 📸 álbum de raros (album.js)
+let mini = null; // 🗔 mini painel flutuante (mini.js)
 let extensoes = null; // 🧩 extensões do Chrome de cada conta (extensoes.js)
 const views = new Map();     // id -> WebContentsView
 const leituras = new Map();  // id -> última leitura da conta
@@ -246,14 +249,17 @@ const logadoDesde = new Map(); // id -> desde quando a conta está logada sem pa
 const memoria = new Map();   // id -> MB que a página da conta está usando
 let gameVisible = false, gameRect = null, gameCells = null;
 
-function send(ch, payload) { if (win && !win.isDestroyed()) win.webContents.send(ch, payload); }
+function send(ch, payload) {
+  if (win && !win.isDestroyed()) win.webContents.send(ch, payload);
+  if (mini && (ch === 'deck:state' || ch === 'deck:leitura')) mini.atualizar();
+}
 const account = (id) => config.accounts.find((a) => a.id === id);
 function snapshot() {
   return {
     accounts: config.accounts.map((a) => ({ ...a, solta: soltas.has(a.id), leitura: leituras.get(a.id) || null, logadoDesde: logadoDesde.get(a.id) || null, memMb: memoria.get(a.id) || null, shinys: shinysDaConta(a.id), carregando: recarregando.has(a.id), limpando: limpandoAgora === a.id ? 'agora' : filaLimpar.some((f) => f.id === a.id) ? 'fila' : null })),
     selected: config.selected, max: MAX_ACCOUNTS, principal: config.principal,
     bandeja: config.bandeja, iniciarComPC: config.iniciarComPC, avisos: config.avisos,
-    grade: config.grade, zoomGrade: config.zoomGrade, gradeModo: config.gradeModo, destaque: destaqueId(), vigia: config.vigia, economia: config.economia, camera: config.camera || 1, album: config.album, tiposNoJogo: config.tiposNoJogo !== false, atalhos: config.atalhos !== false, metas: metas ? metas.snapshot() : [], extensoes: extensoes ? extensoes.snapshot() : null,
+    grade: config.grade, zoomGrade: config.zoomGrade, gradeModo: config.gradeModo, destaque: destaqueId(), vigia: config.vigia, economia: config.economia, camera: config.camera || 1, album: config.album, tiposNoJogo: config.tiposNoJogo !== false, atalhos: config.atalhos !== false, metas: metas ? metas.snapshot() : [], extensoes: extensoes ? extensoes.snapshot() : null, mini: mini ? mini.snapshot() : arrumarMini(config.mini),
     versao: app.getVersion(),
   };
 }
@@ -306,6 +312,7 @@ function createTray() {
   tray.setToolTip('PokeDeck');
   const menu = () => Menu.buildFromTemplate([
     { label: 'Abrir o PokeDeck', click: showWin },
+    { label: '🗔 Mostrar ou esconder o mini painel', click: () => mini.alternar() },
     { label: '⟳ Recarregar todas as contas', click: recarregarTodas },
     { label: '🧹 Limpar a memória de todas', click: () => limparTodas() },
     { type: 'separator' },
@@ -332,6 +339,20 @@ function reiniciar() {
       { detached: true, windowsHide: true, windowsVerbatimArguments: true, stdio: 'ignore', cwd: process.env.PORTABLE_EXECUTABLE_DIR }).unref();
   } else app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--escondido') });
   app.quit();
+}
+// O que o 🗔 mini painel mostra de cada conta: os mesmos números do Início, já lidos.
+function contasDoMini() {
+  return config.accounts.map((a) => {
+    const l = leituras.get(a.id), poke = (l && l.pokemon) || {};
+    let cor = 'ok', aviso = null;
+    if (desafio.has(a.id)) { cor = 'warn'; aviso = '⚠ pede verificação'; }
+    else if (limpandoAgora === a.id || recarregando.has(a.id)) { cor = ''; aviso = '⟳ recarregando'; }
+    else if (!l) { cor = ''; aviso = 'abrindo...'; }
+    else if (Date.now() - l.em > 60000) { cor = 'bad'; aviso = '⚠ sem resposta'; }
+    else if (!l.logado) { const caiu = caidaDesde.has(a.id); cor = caiu ? 'bad' : 'warn'; aviso = caiu ? '⚠ caiu' : 'fora do jogo'; }
+    else if (semXpAvisado.has(a.id)) { cor = 'warn'; aviso = '⚠ sem ganhar XP'; }
+    return { id: a.id, nome: a.name, cor, aviso, img: poke.img || (l && l.retrato) || '', nivel: (l && l.nivel) || null, local: (l && l.local) || '', xph: (l && (l.xphMedido || l.xphPainel)) || null, eta: (l && l.eta) || null, etaAprox: !!(l && l.etaAprox), shinys: shinysDaConta(a.id).hojePegos };
+  });
 }
 function showWin() { if (!win || win.isDestroyed()) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); reabrirSoltas(); }
 
@@ -548,8 +569,9 @@ function irParaConta(id) {
 
 // ---------- Economia: contas no fundo sem som e sem animações ----------
 // 1 ms em vez de "none": o jogo só apaga da página alguns efeitos (números de dano, bolas) quando a animação termina.
-// Com "none" ela nunca termina e eles iam se acumulando na memória.
-const NO_ANIM_CSS = '*, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; transition-delay: 0s !important; }';
+// Com "none" ela nunca termina e eles iam se acumulando na memória. Já a transição tem que ser "none": 1 ms em tudo
+// cria milhares de transições quando uma lista grande abre, e trava a página.
+const NO_ANIM_CSS = '*, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }';
 const semAnimacao = new Map(); // id -> chave do CSS inserido
 
 // ---------- 🍃 Otimização (por conta) ----------
@@ -1093,6 +1115,7 @@ function setupIpc() {
         for (const k of ['tierMin', 'tierMinPego']) if (TIERS_AVISO.includes(s.avisos[k])) config.avisos[k] = s.avisos[k];
       }
       if ('album' in s && (s.album === '' || TIERS_AVISO.includes(s.album))) config.album = s.album;
+      if (s.mini && typeof s.mini === 'object') mini.mudar(s.mini);
       if ('camera' in s) mudarCamera(s.camera);
       if ('atalhos' in s) config.atalhos = !!s.atalhos;
       if ('tiposNoJogo' in s) { config.tiposNoJogo = !!s.tiposNoJogo; for (const v of views.values()) if (!v.webContents.isDestroyed()) v.webContents.send('deck:tiposNoJogo', config.tiposNoJogo); }
@@ -1168,6 +1191,7 @@ app.whenReady().then(() => {
   config.economia = { ...DEFAULT_CONFIG.economia, ...(config.economia || {}) };
   if (!Array.isArray(config.accounts) || !config.accounts.length) config.accounts = DEFAULT_CONFIG.accounts.map((a) => ({ ...a }));
   config.accounts = config.accounts.slice(0, MAX_ACCOUNTS);
+  config.mini = arrumarMini(config.mini);
   fixarPrincipal();
   if (config.principal) config.selected = config.principal; // abre na conta principal
   if (!account(config.selected)) config.selected = config.accounts[0].id;
@@ -1187,7 +1211,10 @@ app.whenReady().then(() => {
     avisar: () => send('deck:album'),
   });
   extensoes = criarExtensoes({ app, ipcMain, dialog, shell, session, Menu, BrowserWindow, WebContentsView, readJson, writeJson, pushState, account, contas: () => config.accounts, views, partitionOf, hostJogo: GAME_HOST, icone: fs.existsSync(ICON) ? ICON : undefined, janela: () => (win && !win.isDestroyed() ? win : null) });
+  mini = criarMini({ BrowserWindow, screen, ipcMain, config: () => config, saveConfig, contas: contasDoMini, abrirConta: irParaConta, abrirApp: showWin, mudou: pushState, icone: fs.existsSync(ICON) ? ICON : undefined });
   createWindow();
+  win.on('closed', () => mini.fechar()); // sem a bandeja, fechar o PokeDeck fecha tudo
+  mini.aplicar();
   try { createTray(); } catch {}
   win.on('resize', layout);
   for (const ev of ['show', 'hide', 'minimize', 'restore']) win.on(ev, aplicarFundoTodas);

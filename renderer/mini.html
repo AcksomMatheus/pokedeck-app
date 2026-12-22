@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'">
+  <title>PokeDeck: mini painel</title>
+  <link rel="stylesheet" href="mini.css">
+</head>
+<body>
+  <div id="mini">
+    <header>
+      <span class="ball"></span><b>PokeDeck</b><span class="fill"></span>
+      <button id="m-abrir" title="Abrir o PokeDeck"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></button>
+      <button id="m-fechar" title="Desligar o mini painel (volta pelo botão Mini na lateral do PokeDeck)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </header>
+    <div id="contas"></div>
+  </div>
+  <script src="mini.js"></script>
+</body>
+</html>

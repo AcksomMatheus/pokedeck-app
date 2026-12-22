@@ -110,6 +110,7 @@ window.addEventListener('resize', syncView);
 async function refresh(s) { state = s || (await window.deck.invoke('deck:state')); render(); }
 window.deck.on('deck:state', (s) => refresh(s));
 window.deck.on('deck:irPara', (p) => { if (page !== p) irPara(p); });
+$('#nav-mini').addEventListener('click', () => act('deck:settings', { mini: { ativo: !state.mini.ativo } }));
 window.deck.on('deck:leitura', ({ id, leitura }) => {
   const a = state && state.accounts.find((x) => x.id === id);
   if (!a) return;
@@ -523,6 +524,8 @@ window.deck.invoke('deck:update').then((u) => { upd = u; renderUpd(); });
 
 // ---------- Ajustes ----------
 const OPCOES_TIER = [['', 'Desligado'], ['S', 'Só Tier S'], ['A', 'Tier A ou melhor'], ['B', 'Tier B ou melhor'], ['C', 'Tier C ou melhor']];
+const MINI_NUMEROS = [['nivel', 'Nível'], ['local', 'Local'], ['xph', 'XP/h'], ['eta', 'Próximo nível'], ['shinys', 'Shinys de hoje']];
+const chips = (nome, itens) => `<div class="chips">${itens.map(([v, t, on]) => `<label class="chip"><input type="checkbox" data-${nome}="${esc(v)}"${on ? ' checked' : ''}><span>${esc(t)}</span></label>`).join('')}</div>`;
 function renderAjustes() {
   const sw = (id, on, t, d) => `<div class="item"><div class="grow"><b>${t}</b><small>${d}</small></div><label class="switch"><input type="checkbox" id="${id}"${on ? ' checked' : ''}><span></span></label></div>`;
   const sel = (id, atual, opcoes, t, d) => `<div class="item"><div class="grow"><b>${t}</b><small>${d}</small></div><select id="${id}">${opcoes.map(([v, txt]) => `<option value="${v}"${String(atual) === String(v) ? ' selected' : ''}>${txt}</option>`).join('')}</select></div>`;
@@ -539,6 +542,13 @@ function renderAjustes() {
     '<h2 class="sec">Mapa</h2>',
     (() => { const pct = Math.round((1 / (state.camera || 1) - 1) * 100); return `<div class="item"><div class="grow"><b>🔭 Câmera do mapa: <span id="aj-camera-txt">${pct ? pct + '% mais longe' : 'normal'}</span></b><small>Arraste, ou gire a rodinha do mouse em cima do mapa, pra afastar a câmera em todas as contas, de 0 (normal) a 100% mais longe (o dobro de mapa pra cada lado). Só muda o desenho na tela. Os nomes e as barras de vida ficam menores.</small></div><input type="range" class="range" id="aj-camera" min="0" max="100" step="5" value="${pct}"></div>`; })(),
     sw('aj-tipos', state.tiposNoJogo !== false, '⚔ Tipos embaixo do pokémon em campo', 'Dentro do jogo: o tipo dele, de quem ele apanha (🛡) e ▲/▼ nos selvagens da caçada. A aba ⚔ Tipos continua igual.'),
+    '<h2 class="sec">Mini painel</h2>',
+    sw('aj-mini', state.mini.ativo, 'Mini painel flutuante', 'Uma janelinha por cima dos outros programas com os números das contas. Também liga e desliga no botão Mini, na lateral. Arraste pela barrinha de cima; clicar numa conta abre o PokeDeck nela.'),
+    `<div class="item"><div class="grow"><b>Transparência do fundo: <span id="aj-mini-transp-txt">${state.mini.transparencia}%</span></b><small>Os números continuam nítidos. Com o mouse em cima, o fundo fica cheio.</small></div><input type="range" class="range" id="aj-mini-transp" min="0" max="90" step="5" value="${state.mini.transparencia}"></div>`,
+    sel('aj-mini-tam', state.mini.tamanho, [['pequeno', 'Pequeno'], ['medio', 'Médio'], ['grande', 'Grande']], 'Tamanho do mini painel', 'O tamanho das letras e dos números.'),
+    `<div class="item"><div class="grow"><b>Contas no mini painel</b><small>Conta nova já entra marcada.</small></div>${chips('mini-conta', state.accounts.map((a) => [a.id, a.name, !state.mini.contasFora.includes(a.id)]))}</div>`,
+    `<div class="item"><div class="grow"><b>O que mostrar</b><small>De cada conta, além do nome.</small></div>${chips('mini-num', MINI_NUMEROS.map(([k, t]) => [k, t, state.mini.mostrar[k]]))}</div>`,
+    `<div class="item"><div class="grow"><b>Voltar pro canto da tela</b><small>Se você perdeu o mini painel de vista, ele volta pro canto de baixo, à direita.</small></div><button class="btn ghost sm" id="aj-mini-canto">Voltar</button></div>`,
     '<h2 class="sec">Vigia</h2>',
     sel('aj-semxp', state.vigia.semXpMin, [[0, 'Desligado'], [5, '5 min'], [10, '10 min'], [15, '15 min'], [20, '20 min'], [30, '30 min'], [60, '1 hora']], 'Avisar conta caçando sem ganhar XP', 'Quando a conta está logada num local de caçada, mas o XP não sobe há esse tempo.'),
     sw('aj-recon', state.vigia.reconectar, 'Voltar pro jogo sozinho quando a conexão cair', 'O jogo cai para a página inicial; o PokeDeck clica em "Jogar grátis" e depois em "Continuar". Ele nunca digita senha: se o login vencer, só avisa.'),
@@ -571,6 +581,18 @@ function renderAjustes() {
   on('#aj-meta', (v) => act('deck:settings', { avisos: { meta: v } }));
   on('#aj-atalhos', (v) => act('deck:settings', { atalhos: v }));
   on('#aj-tipos', (v) => act('deck:settings', { tiposNoJogo: v }));
+  const miniMudar = (m) => act('deck:settings', { mini: m });
+  on('#aj-mini', (v) => miniMudar({ ativo: v }));
+  $('#aj-mini-tam').addEventListener('change', (e) => miniMudar({ tamanho: e.target.value }));
+  let transpTimer = null;
+  $('#aj-mini-transp').addEventListener('input', (e) => {
+    const p = Number(e.target.value);
+    $('#aj-mini-transp-txt').textContent = `${p}%`;
+    clearTimeout(transpTimer); transpTimer = setTimeout(() => miniMudar({ transparencia: p }), 80);
+  });
+  document.querySelectorAll('[data-mini-conta]').forEach((c) => c.addEventListener('change', () => miniMudar({ contasFora: [...document.querySelectorAll('[data-mini-conta]')].filter((x) => !x.checked).map((x) => x.dataset.miniConta) })));
+  document.querySelectorAll('[data-mini-num]').forEach((c) => c.addEventListener('change', () => miniMudar({ mostrar: { [c.dataset.miniNum]: c.checked } })));
+  $('#aj-mini-canto').addEventListener('click', () => { window.deck.invoke('deck:mini:canto'); toast(state.mini.ativo ? 'O mini painel voltou pro canto.' : 'O mini painel está desligado; ele abre no canto quando você ligar.'); });
   on('#aj-recon', (v) => act('deck:settings', { vigia: { reconectar: v } }));
   on('#aj-trava', (v) => act('deck:settings', { vigia: { reabrirTravada: v } }));
   on('#aj-travou', (v) => act('deck:settings', { avisos: { travou: v } }));
@@ -601,6 +623,7 @@ function renderAjustes() {
 // ---------- Desenho ----------
 function render() {
   if (!state) return;
+  $('#nav-mini').classList.toggle('ligado', state.mini.ativo);
   if (page === 'home') renderHome();
   if (page === 'jogo') { renderTabs(); renderToolbar(); renderGrade(); requestAnimationFrame(syncView); }
   if (page === 'recordes') renderRecordes();

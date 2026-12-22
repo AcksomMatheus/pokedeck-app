@@ -32,6 +32,7 @@ Pegue o **PokeDeck-Setup.exe** na [última versão](https://github.com/AcksomMat
 - **🔋 Economia de energia:** por conta (botão 🔋) ou sozinha nas contas que estão no fundo (Ajustes). A página do jogo mostra só a Equipe, a Esta Sessão e a caçada, centralizadas num fundo escuro, sem o mapa e com o desenho do jogo bem mais lento. A caçada continua normal; desligando, tudo volta como estava.
 - **Economia:** contas que não estão na tela ficam sem som e sem animações; dá para reabrir sozinha a conta que passar de X MB.
 - **Atualização automática:** procura versão nova sozinho, ao abrir e a cada 15 min. Quando sai uma, avisa pelo Windows e mostra no topo **Baixar e instalar agora**: um clique e ele fecha, instala e abre de novo. Quem escolher "Depois" recebe a versão nova ao sair ou na próxima vez que o PokeDeck abrir. Ele nunca fecha sozinho no meio da caçada.
+- **Mini painel flutuante:** uma janelinha por cima dos outros programas com o XP/h, o tempo pro próximo nível e os shinys de hoje de cada conta. Liga no botão **Mini** da lateral, em Ajustes ou na bandeja; lembra o lugar e deixa escolher transparência, tamanho, contas e números. Clicar numa conta abre o PokeDeck nela.
 - **Bandeja e abrir com o Windows:** fechar a janela esconde na bandeja; dá para abrir escondido junto com o PC. O menu do ícone também tem "Reiniciar o PokeDeck", que fecha e abre o app de novo.
 - **Por conta:** zoom, som ligado/desligado, recarregar e renomear.
 
@@ -52,6 +53,7 @@ npm run dist       # instalador e versão portátil para Windows em dist/
 | `tipos.js`, `tipos.json`, `renderer/tipos.js` | ⚔ Tipos: tabela de tipos, tipos de cada espécie e a aba do app |
 | `capturas.js`, `renderer/capturas.js` | Histórico de capturas: arquivos por mês, busca e a aba |
 | `metas.js`, `renderer/metas.js` | Metas: contagem, previsão e a aba |
+| `mini.js`, `renderer/mini.*` | Mini painel flutuante: a janelinha, onde ela fica e o desenho |
 | `game/overlay.css` | Visual das etiquetas dentro do jogo |
 | `renderer/` | A tela do app |
 

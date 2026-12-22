@@ -1,0 +1,45 @@
+/* 🗔 Mini painel. --fundo é a opacidade do fundo (Ajustes › Mini painel); os números ficam sempre nítidos. */
+:root { --fundo: .85; --text: #eef0f7; --muted: #a2a8bd; --brand: #ff4d4d; --brand-2: #ffcb3d; --ok: #45e39b; --warn: #ffc75a; --bad: #ff6b7a; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: transparent; overflow: hidden; }
+body { color: var(--text); font: 13px/1.25 "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, sans-serif; user-select: none; cursor: default; }
+#mini { width: max-content; min-width: 190px; border-radius: 14px; overflow: hidden; position: relative; border: 1px solid rgba(255, 255, 255, .14); }
+#mini::before { content: ""; position: absolute; inset: 0; z-index: -1; opacity: var(--fundo); transition: opacity .15s;
+  background: radial-gradient(90% 120% at 0 0, rgba(255, 77, 77, .28), transparent 60%), radial-gradient(90% 120% at 100% 100%, rgba(95, 61, 255, .26), transparent 60%), #10121c; }
+#mini:hover::before { opacity: max(var(--fundo), .92); }
+#mini.pequeno { zoom: .85; }
+#mini.grande { zoom: 1.25; }
+
+header { display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 5px 0 9px; font-size: 11px; color: var(--muted); -webkit-app-region: drag; border-bottom: 1px solid rgba(255, 255, 255, .08); }
+header b { font-weight: 600; letter-spacing: .02em; }
+.fill { flex: 1; }
+.ball { width: 13px; height: 13px; border-radius: 50%; border: 1px solid #111; background: radial-gradient(circle, #f4f4f4 0 2px, #111 2px 3px, transparent 3px), linear-gradient(var(--brand) 0 44%, #111 44% 56%, #f4f4f4 56%); }
+header button { -webkit-app-region: no-drag; display: grid; place-items: center; width: 20px; height: 18px; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; opacity: .55; }
+#mini:hover header button { opacity: 1; }
+header button:hover { background: rgba(255, 255, 255, .14); color: var(--text); }
+header svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Uma grade só pra todas as contas: as colunas ficam alinhadas de uma linha pra outra. */
+#contas { display: grid; grid-template-columns: auto minmax(70px, 1fr) repeat(var(--cols, 3), auto); padding: 4px; }
+.conta { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; column-gap: 10px; padding: 4px 8px 4px 5px; border-radius: 10px; cursor: pointer; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); }
+.conta:hover { background: rgba(255, 255, 255, .1); }
+.foto { position: relative; width: 30px; height: 30px; border-radius: 9px; background: rgba(255, 255, 255, .08); }
+.foto img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+.foto i { position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid #10121c; background: var(--muted); }
+.foto i.ok { background: var(--ok); }
+.foto i.warn { background: var(--warn); }
+.foto i.bad { background: var(--bad); }
+.quem b, .quem small { display: block; max-width: 128px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quem small { font-size: 11px; color: var(--muted); }
+.n { text-align: right; white-space: nowrap; font-weight: 650; font-variant-numeric: tabular-nums; }
+.n small { display: block; font-size: 10px; font-weight: 400; color: var(--muted); }
+.xph { min-width: 58px; }
+.eta { min-width: 66px; color: var(--brand-2); }
+.shinys { min-width: 34px; color: var(--muted); }
+.shinys.tem { color: #ffe27a; text-shadow: 0 0 8px rgba(255, 226, 122, .6); }
+.aviso { grid-column: 3 / -1; justify-self: end; padding: 2px 9px; border-radius: 99px; font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--muted); background: rgba(255, 255, 255, .08); }
+.aviso.warn { color: var(--warn); background: rgba(255, 199, 90, .16); }
+.aviso.bad { color: var(--bad); background: rgba(255, 107, 122, .18); }
+.vazio { grid-column: 1 / -1; padding: 8px 10px; color: var(--muted); font-size: 12px; }
+.conta.brilha { animation: brilha 1.2s ease-in-out 4; }
+@keyframes brilha { 50% { background: rgba(255, 226, 122, .3); box-shadow: inset 0 0 0 1px rgba(255, 226, 122, .8); } }

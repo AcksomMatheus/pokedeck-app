@@ -409,3 +409,14 @@ body.com-upd #pages { top: 44px; }
 #rail { overflow: hidden auto; scrollbar-width: none; } /* janela baixa: a lateral rola em vez de cortar botões */
 #rail > * { flex-shrink: 0; }
 @media (max-height: 700px) { .logo { display: none; } #rail .nav { padding: 2px 0 1px; gap: 1px; font-size: 10px; } #rail .nav svg { width: 17px; height: 17px; } }
+
+/* 🗔 Mini painel: botão da lateral e escolhas em Ajustes */
+.nav { position: relative; }
+.nav.ligado { color: var(--ok); }
+.nav.ligado::after { content: ""; position: absolute; top: 6px; right: 14px; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 60%; }
+.chip input { position: absolute; opacity: 0; pointer-events: none; }
+.chip span { display: block; padding: 4px 12px; border-radius: var(--r-pill); background: var(--s3); color: var(--muted); font-size: 12.5px; cursor: pointer; }
+.chip span:hover { background: var(--s4); }
+.chip input:checked + span { background: rgba(255, 203, 61, .16); color: var(--brand-2); }
+.chip input:focus-visible + span { outline: 2px solid var(--accent); }
