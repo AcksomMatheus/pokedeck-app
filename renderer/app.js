@@ -512,7 +512,7 @@ function renderAjustes() {
     sw('aj-nivel', state.avisos.nivel, 'Avisar quando subir de nível', 'Uma notificação do Windows com o nível novo.'),
     sw('aj-shiny', state.avisos.shiny, 'Avisar quando capturar um shiny', 'Só os shinys que as suas contas pegam, não os que outras pessoas do servidor pegam.'),
     sel('aj-tiermin', state.avisos.tierMin || 'A', [['S', 'Só Tier S'], ['A', 'Tier A ou melhor'], ['B', 'Tier B ou melhor'], ['C', 'Tier C ou melhor']], '★ Avisar pokémon raro a partir de', 'Vale pros dois avisos abaixo, em todas as contas. No jogo o S é 1 em 4.096, o A 1 em 256, o B 1 em 16 e o C 1 em 4: com B ou C o aviso toca muito.'),
-    sw('aj-tiers', state.avisos.tierS !== false, '★ Avisar quando aparecer', 'Notificação do Windows com som quando um selvagem desse tier aparece na caçada de uma das suas contas.'),
+    sw('aj-tiers', state.avisos.tierS !== false, '★ Avisar quando aparecer', 'Notificação do Windows com som quando um selvagem desse tier entra na tela da caçada de uma das suas contas.'),
     sw('aj-tierpego', state.avisos.tierPego !== false, '★ Avisar quando capturar', 'Notificação do Windows com som quando uma das suas contas captura um pokémon desse tier.'),
     sw('aj-caiu', state.avisos.caiu, 'Avisar se uma conta sair do jogo', 'Se a página da conta ficar 2 min sem mostrar o jogo.'),
     '<h2 class="sec">Mapa</h2>',

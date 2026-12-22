@@ -584,19 +584,52 @@ const { ipcRenderer, webFrame } = require('electron');
       if (!TIERS.includes(tier)) return;
       document.dispatchEvent(new CustomEvent('pokedeck:tierPego', { detail: JSON.stringify({ sp: String(ev.sp || ''), tier, nivel: Number.isFinite(ev.lv) ? ev.lv : null, shiny: ev.shiny === true }) }));
     };
+    // Os pokémon dos treinadores também chegam como "monster" (pokeTreinador = dono) e os "visitantes" são só
+    // figuras meio transparentes: nenhum deles é selvagem da caçada.
+    const deTreinador = (c) => c.pokeTreinador != null || c.visitante === true || !!(c.owner || c.ownerId || c.trainerId || c.master);
+    // O servidor manda o selvagem quando ele ainda está bem fora da tela (o jogo guarda até 17 x 10 quadradinhos em
+    // volta do treinador, e a tela mostra uns 9 x 6). Então o aviso espera ele entrar mesmo na parte do mapa que
+    // aparece, olhando as posições na cena do mapa (guardada pelo gancho da câmera). Se ele sumir antes, não avisa.
+    const CENA = Symbol.for('pokedeck.mapa.cena'), QUADRADO = 64;
+    const esperando = new Map(); // id -> { c, em }
+    const naTela = (id) => {
+      const cena = window[CENA];
+      if (!cena || !cena.views || typeof cena.views.get !== 'function') return null; // sem cena: não dá pra saber
+      const eu = cena.views.get(cena.myPlayerId), v = cena.views.get(id), cam = cena.cameras && cena.cameras.main;
+      if (!eu || !v || !eu.logical || !v.logical || !cam || !(cam.zoom > 0)) return false;
+      if (id === cena.myPartnerId || v.healthPercent <= 0 || v.logical.z !== eu.logical.z) return false;
+      // Na luta o jogo puxa a câmera pro lado do pokémon e do alvo (eyeShift, em pixels do mapa): o meio da tela não é
+      // sempre o treinador.
+      const desvio = (eixo) => { const d = cena.eyeShift && cena.eyeShift[eixo]; return Number.isFinite(d) ? d / QUADRADO : 0; };
+      const meio = (px) => px / cam.zoom / QUADRADO / 2 - 0.5;
+      return Math.abs(v.logical.x - eu.logical.x - desvio('x')) <= meio(cam.width) && Math.abs(v.logical.y - eu.logical.y - desvio('y')) <= meio(cam.height);
+    };
+    const avisarVisto = (c) => {
+      esperando.delete(c.id);
+      vistos.add(c.id);
+      if (vistos.size > 2000) vistos.delete(vistos.values().next().value);
+      document.dispatchEvent(new CustomEvent('pokedeck:tierVisto', { detail: JSON.stringify({ id: c.id, tier: c.pokeTier, nome: String(c.name || ''), nivel: Number.isFinite(c.level) ? c.level : null, shiny: c.pokeShiny === true }) }));
+    };
+    setInterval(() => {
+      for (const { c, em } of [...esperando.values()]) {
+        try {
+          const ve = naTela(c.id);
+          // Sem a cena depois de 1 min (o jogo mudou por dentro?), avisa assim mesmo pra não perder um raro.
+          if (ve === true || (ve === null && Date.now() - em > 60000)) avisarVisto(c);
+        } catch {}
+      }
+    }, 500);
     const ver = (c) => {
       if (!c || c.kind !== 'monster' || c.figurante === true) return;
       // Pra aba ⚔ Tipos: a espécie de cada selvagem que aparece (só o nome; os de treinador ficam de fora).
-      if (c.id != null && !especiesVistas.has(c.id) && !(c.owner || c.ownerId || c.trainerId || c.master)) {
+      if (c.id != null && !especiesVistas.has(c.id) && !deTreinador(c)) {
         especiesVistas.add(c.id);
         if (especiesVistas.size > 2000) especiesVistas.delete(especiesVistas.values().next().value);
         const sp = [c.species, c.speciesId, c.pokeSpecies, c.sp, c.pokeId].find((x) => typeof x === 'string') || '';
         document.dispatchEvent(new CustomEvent('pokedeck:selvagem', { detail: JSON.stringify({ nome: String(c.name || ''), sp }) }));
       }
-      if (!TIERS.includes(c.pokeTier) || vistos.has(c.id)) return;
-      vistos.add(c.id);
-      if (vistos.size > 2000) vistos.delete(vistos.values().next().value);
-      document.dispatchEvent(new CustomEvent('pokedeck:tierVisto', { detail: JSON.stringify({ id: c.id, tier: c.pokeTier, nome: String(c.name || ''), nivel: Number.isFinite(c.level) ? c.level : null, shiny: c.pokeShiny === true }) }));
+      if (!TIERS.includes(c.pokeTier) || vistos.has(c.id) || deTreinador(c)) return;
+      esperando.set(c.id, { c, em: esperando.has(c.id) ? esperando.get(c.id).em : Date.now() });
     };
     const escutar = (o) => o.messages$.subscribe((m) => {
       try {
@@ -608,7 +641,12 @@ const { ipcRenderer, webFrame } = require('electron');
         }
         if (m.type === 'poke-event') { if (m.event) pego(m.event); return; }
         if (m.type === 'creature-appear') ver(m.creature);
-        else if (m.type === 'creature-resync' && Array.isArray(m.creatures)) m.creatures.forEach(ver);
+        else if (m.type === 'creature-disappear') esperando.delete(m.id);
+        else if (m.type === 'creature-resync' && Array.isArray(m.creatures)) { // a lista inteira: quem não está nela saiu
+          const ids = new Set(m.creatures.map((c) => c && c.id));
+          for (const id of [...esperando.keys()]) if (!ids.has(id)) esperando.delete(id);
+          m.creatures.forEach(ver);
+        }
       } catch {}
     });
     const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -696,6 +734,7 @@ const { ipcRenderer, webFrame } = require('electron');
       const original = cls.prototype.setViewZoom;
       cls.prototype.setViewZoom = function (z) {
         cenas.add(this);
+        window[Symbol.for('pokedeck.mapa.cena')] = this; // o aviso por tier usa pra saber quem está na tela
         this.__pdBruto = z; // o zoom que o jogo queria
         return original.call(this, z * fator);
       };
