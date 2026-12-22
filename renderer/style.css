@@ -333,3 +333,40 @@ body.com-upd #pages { top: 44px; }
 .loja-barra .grow { flex: 1; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .icon-btn:disabled { opacity: .4; cursor: default; }
 .ex-abas { display: flex; gap: 6px; align-items: center; margin-bottom: 12px; }
+
+/* 0.7.9: Capturas, Metas e janela solta */
+.cap-filtros, #mt-form { flex-wrap: wrap; margin-bottom: 14px; }
+.cap-filtros select { max-width: 220px; }
+.cap-resumo { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.cap-num { padding: 10px 14px; }
+.cap-num small { display: block; color: var(--muted); font-size: 12px; }
+.cap-num b { font-size: 19px; margin-right: 6px; font-variant-numeric: tabular-nums; }
+.cap-tier { display: inline-block; min-width: 24px; padding: 1px 7px; border-radius: 6px; text-align: center; font-weight: 700; font-size: 12px; background: var(--s4); color: var(--muted); }
+.cap-tier.tS { background: rgba(255, 203, 61, .22); color: var(--brand-2); }
+.cap-tier.tA { background: rgba(255, 107, 122, .2); color: #ff94a0; }
+.cap-tier.tB { background: rgba(95, 180, 255, .18); color: var(--accent); }
+.cap-tier.tC { background: rgba(69, 227, 155, .15); color: var(--ok); }
+.cap-shiny td { background: rgba(255, 226, 122, .06); }
+.cap-pag { justify-content: center; margin-top: 12px; }
+.cap-pag[hidden], #mt-form [hidden] { display: none; }
+#mt-alvo { width: 170px; }
+.meta { display: flex; flex-direction: column; gap: 8px; }
+.meta.ok { border-color: rgba(69, 227, 155, .4); }
+.meta-top { display: flex; gap: 10px; align-items: flex-start; }
+.meta-top .grow { flex: 1; min-width: 0; }
+.meta-top small { display: block; color: var(--muted); }
+.meta-top b { font-size: 15px; }
+.meta-pe { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.meta-bar.ok i { background: var(--ok); }
+.meta-line { margin-top: 10px; font-size: 12.5px; }
+.meta-l { display: flex; justify-content: space-between; gap: 8px; margin: 6px 0 4px; }
+.solta-aviso { text-align: center; }
+.solta-aviso .row { justify-content: center; }
+.tab.solta { opacity: .7; }
+/* Com 12 abas, o menu lateral aperta quando a janela é baixa */
+@media (max-height: 780px) { #rail { gap: 1px; padding: 8px 0; } .logo { margin-bottom: 4px; } .nav { padding: 4px 0 2px; } }
+/* Quadros pequenos do Destaque: quem encolhe é o nome, os botões ficam sempre inteiros */
+.cel-cab .icon-btn { flex: none; }
+.cel.pequena .cel-cab { gap: 4px; }
+.cel.pequena .cel-cab b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cel.pequena .mem { display: none; }

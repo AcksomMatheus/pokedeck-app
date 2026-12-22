@@ -37,14 +37,15 @@ document.querySelectorAll('.nav[data-page]').forEach((b) => b.addEventListener('
 // A página do jogo é desenhada pelo app por cima da área #game-area.
 // Na tela dividida, cada conta ganha uma célula: uma faixa com o nome (desenhada aqui) e o jogo logo abaixo.
 const CAB = 30, GAP = 6;
-const emGrade = () => !!(state && state.grade && state.accounts.length > 1);
+const naPrincipal = () => state.accounts.filter((a) => !a.solta); // as que não estão numa janela só delas
+const emGrade = () => !!(state && state.grade && naPrincipal().length > 1);
 const emDestaque = () => emGrade() && state.gradeModo === 'destaque';
 function celulas(r) {
-  const n = state.accounts.length;
+  const contas = naPrincipal(), n = contas.length;
   if (emDestaque()) {
     // A conta em destaque ocupa ~75% da largura e a altura toda; as outras ficam empilhadas na coluna da direita.
-    const grande = state.accounts.find((a) => a.id === state.destaque) || state.accounts[0];
-    const outras = state.accounts.filter((a) => a !== grande);
+    const grande = contas.find((a) => a.id === state.destaque) || contas[0];
+    const outras = contas.filter((a) => a !== grande);
     const wG = Math.round((r.width - GAP) * 0.75), wP = r.width - GAP - wG;
     const hP = (r.height - GAP * (outras.length - 1)) / outras.length;
     return [{ a: grande, x: 0, y: 0, w: wG, h: r.height, grande: true }, ...outras.map((a, i) => ({ a, x: wG + GAP, y: i * (hP + GAP), w: wP, h: hP }))];
@@ -52,7 +53,7 @@ function celulas(r) {
   const cols = n <= 2 ? n : n === 3 ? (r.width >= 1500 ? 3 : 2) : 2;
   const rows = Math.ceil(n / cols);
   const w = (r.width - GAP * (cols - 1)) / cols, h = (r.height - GAP * (rows - 1)) / rows;
-  return state.accounts.map((a, i) => {
+  return contas.map((a, i) => {
     const x = (i % cols) * (w + GAP), y = Math.floor(i / cols) * (h + GAP);
     return { a, x, y, w, h };
   });
@@ -68,7 +69,14 @@ function syncView() {
 function renderGrade() {
   const area = $('#game-area');
   area.classList.toggle('grade', emGrade());
-  if (!emGrade()) { if (area.dataset.modo !== 'uma') { area.dataset.modo = 'uma'; area.innerHTML = '<p class="dim">Carregando o jogo...</p>'; } return; }
+  if (!emGrade()) {
+    const a = state.accounts.find((x) => x.id === state.selected), modo = a && a.solta ? `solta-${a.id}-${a.name}` : 'uma';
+    if (area.dataset.modo === modo) return;
+    area.dataset.modo = modo;
+    area.innerHTML = modo === 'uma' ? '<p class="dim">Carregando o jogo...</p>' : `<div class="solta-aviso"><p><b>${esc(a.name)}</b> está numa janela separada.</p><div class="row"><button class="btn" id="so-ver">Mostrar a janela</button><button class="btn ghost" id="so-volta">Trazer de volta</button></div></div>`;
+    if (modo !== 'uma') { $('#so-ver').onclick = () => act('deck:soltar', a.id); $('#so-volta').onclick = () => act('deck:devolver', a.id); }
+    return;
+  }
   area.dataset.modo = 'grade';
   const r = area.getBoundingClientRect();
   area.innerHTML = celulas(r).map(({ a, x, y, w, h, grande }) => {
@@ -83,10 +91,11 @@ function renderGrade() {
         <button class="icon-btn mini${a.otim ? ' on' : ''}" data-otim="${esc(a.id)}" title="${dicaOtim(a)}">🍃</button>
         <button class="icon-btn mini${a.eco ? ' on' : ''}" data-eco="${esc(a.id)}" title="${a.eco ? 'Desligar a Economia de energia' : 'Economia de energia: só Equipe, Esta Sessão e a caçada'}">🔋</button>
         <button class="icon-btn mini" data-mute="${esc(a.id)}" title="${a.muted ? 'Ligar o som' : 'Tirar o som'}">${a.muted ? '🔇' : '🔊'}</button>
-        ${emDestaque() && !grande ? `<button class="icon-btn mini" data-grande="${esc(a.id)}" title="Pôr esta conta no lugar grande">⇱</button>` : ''}<button class="icon-btn mini" data-so="${esc(a.id)}" title="Ver só esta conta">⤢</button></div>
+        ${emDestaque() && !grande ? `<button class="icon-btn mini" data-grande="${esc(a.id)}" title="Pôr esta conta no lugar grande">⇱</button>` : ''}${emDestaque() && !grande ? '' : `<button class="icon-btn mini" data-soltar="${esc(a.id)}" title="${DICA_SOLTAR}">⧉</button>`}<button class="icon-btn mini" data-so="${esc(a.id)}" title="Ver só esta conta">⤢</button></div>
     </div>`;
   }).join('');
   area.querySelectorAll('[data-so]').forEach((b) => b.addEventListener('click', async () => { await window.deck.invoke('deck:select', b.dataset.so); act('deck:settings', { grade: false }); }));
+  area.querySelectorAll('[data-soltar]').forEach((b) => b.addEventListener('click', () => act('deck:soltar', b.dataset.soltar)));
   area.querySelectorAll('[data-grande]').forEach((b) => b.addEventListener('click', () => act('deck:destaque', b.dataset.grande)));
   area.querySelectorAll('[data-limpar]').forEach((b) => b.addEventListener('click', () => act('deck:limpar', b.dataset.limpar)));
   area.querySelectorAll('[data-reload]').forEach((b) => b.addEventListener('click', () => act('deck:reload', b.dataset.reload)));
@@ -100,6 +109,7 @@ window.addEventListener('resize', syncView);
 // ---------- Estado ----------
 async function refresh(s) { state = s || (await window.deck.invoke('deck:state')); render(); }
 window.deck.on('deck:state', (s) => refresh(s));
+window.deck.on('deck:irPara', (p) => { if (page !== p) irPara(p); });
 window.deck.on('deck:leitura', ({ id, leitura }) => {
   const a = state && state.accounts.find((x) => x.id === id);
   if (!a) return;
@@ -127,6 +137,11 @@ function linhaShiny(a) {
   const dica = `Shinys que apareceram pra esta conta (pela aba Sistema do chat) e os que ela capturou.\nHoje: ${vistoPego(s.hojeVistos || 0, s.hojePegos || 0)}${taxa(s.hojePegos, s.hojeVistos)}\nEsta semana: ${vistoPego(s.semanaVistos || 0, s.semanaPegos || 0)}${taxa(s.semanaPegos, s.semanaVistos)}`;
   return `<div class="shiny-line${s.hojePegos ? ' pegou' : ''}" title="${esc(dica)}">✦ hoje: ${vistoPego(s.hojeVistos || 0, s.hojePegos || 0)}<span class="dim"> · semana: ${nf(s.semanaPegos || 0)} de ${nf(s.semanaVistos || 0)}</span></div>`;
 }
+function metasDaConta(a) {
+  const l = (state.metas || []).filter((m) => m.conta === a.id && !m.cumprida);
+  if (!l.length || typeof metaBarra !== 'function') return '';
+  return `<div class="meta-line">${l.slice(0, 2).map((m) => `<div class="meta-l"><span>🏁 ${esc(m.descricao)}</span><b>${Math.floor(m.pct * 100)}%</b></div>${metaBarra(m)}`).join('')}${l.length > 2 ? `<small class="dim">e mais ${l.length - 2}, na aba Metas</small>` : ''}</div>`;
+}
 function cardConta(a) {
   const l = a.leitura || {};
   const [cls, txt] = statusConta(a.leitura);
@@ -153,6 +168,7 @@ function cardConta(a) {
     </div>
     ${linhaShiny(a)}
     ${recHtml}
+    ${metasDaConta(a)}
   </div>`;
 }
 function renderHome() {
@@ -173,11 +189,11 @@ let arrastando = null;
 function renderTabs() {
   if (arrastando) return; // não redesenha no meio de um arraste
   const grade = emGrade();
-  const tabs = state.accounts.map((a) => {
+  const tabs = state.accounts.map((a, i) => {
     const l = a.leitura;
     const [cls] = statusConta(l);
     const principal = state.principal === a.id;
-    return `<button class="tab${(!grade && a.id === state.selected) || (emDestaque() && a.id === state.destaque) ? ' on' : ''}${principal ? ' principal' : ''}" data-id="${esc(a.id)}" draggable="${principal ? 'false' : 'true'}" title="${esc(a.name)}${principal ? ' (principal)' : ' · arraste para mudar a ordem'}"><i class="dot ${cls === 'ok' ? 'ok' : cls === 'bad' ? 'bad' : ''}"></i>${principal ? '<span class="estrela on">★</span>' : ''}<span>${esc(a.name)}</span>${l && l.eta ? `<span class="t-eta">⏱${l.etaAprox ? '~' : ''}${esc(l.eta)}</span>` : ''}</button>`;
+    return `<button class="tab${a.solta ? ' solta' : ''}${(!grade && a.id === state.selected) || (emDestaque() && a.id === state.destaque) ? ' on' : ''}${principal ? ' principal' : ''}" data-id="${esc(a.id)}" draggable="${principal ? 'false' : 'true'}" title="${esc(a.name)}${principal ? ' (principal)' : ' · arraste para mudar a ordem'}${state.atalhos ? ` · Ctrl+${i + 1}` : ''}${a.solta ? ' · numa janela separada: clique para mostrar' : ''}"><i class="dot ${cls === 'ok' ? 'ok' : cls === 'bad' ? 'bad' : ''}"></i>${principal ? '<span class="estrela on">★</span>' : ''}<span>${esc(a.name)}</span>${a.solta ? '<span class="dim">⧉</span>' : ''}${l && l.eta ? `<span class="t-eta">⏱${l.etaAprox ? '~' : ''}${esc(l.eta)}</span>` : ''}</button>`;
   }).join('');
   const add = state.accounts.length < state.max ? '<button class="tab tab-add" id="tab-add" title="Adicionar conta">+ Conta</button>' : '';
   const modo = !grade ? 'uma' : emDestaque() ? 'destaque' : 'igual';
@@ -188,7 +204,7 @@ function renderTabs() {
   const tl = $('#tab-limpar'); if (tl) tl.addEventListener('click', () => { act('deck:limpar:todas'); toast('Limpando a memória das contas, uma por vez...'); });
   const tr = $('#tab-reload'); if (tr) tr.addEventListener('click', () => { act('deck:reload:todas'); toast('Recarregando todas as contas...'); });
   $('#tabs').querySelectorAll('.tab[data-id]').forEach((b) => {
-    b.addEventListener('click', async () => { if (emDestaque()) return act('deck:destaque', b.dataset.id); if (emGrade()) { await window.deck.invoke('deck:select', b.dataset.id); act('deck:settings', { grade: false }); } else act('deck:select', b.dataset.id); });
+    b.addEventListener('click', async () => { if ((state.accounts.find((a) => a.id === b.dataset.id) || {}).solta) return act('deck:soltar', b.dataset.id); if (emDestaque()) return act('deck:destaque', b.dataset.id); if (emGrade()) { await window.deck.invoke('deck:select', b.dataset.id); act('deck:settings', { grade: false }); } else act('deck:select', b.dataset.id); });
     // Arrastar para reordenar (a principal fica sempre em primeiro).
     b.addEventListener('dragstart', (e) => { arrastando = b.dataset.id; b.classList.add('arrastando'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', b.dataset.id); });
     b.addEventListener('dragend', () => { arrastando = null; b.classList.remove('arrastando'); $('#tabs').querySelectorAll('.alvo-antes,.alvo-depois').forEach((t) => t.classList.remove('alvo-antes', 'alvo-depois')); renderTabs(); });
@@ -216,6 +232,7 @@ function renderTabs() {
     act('deck:settings', m === 'uma' ? { grade: false } : { grade: true, gradeModo: m });
   }));
 }
+const DICA_SOLTAR = 'Janela solta: abre esta conta numa janela separada, pro segundo monitor. Não recarrega; fechar a janela traz a conta de volta.';
 const ZOOMS = [0.5, 0.6, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25];
 const opcoesZoom = (atual) => ZOOMS.map((z) => `<option value="${z}"${Math.abs((atual || 1) - z) < 0.01 ? ' selected' : ''}>${Math.round(z * 100)}%</option>`).join('');
 // Memória da conta: "640 MB" ou "1,1 GB"; fica laranja quando passa do limite do 🧹 (Ajustes › Economia).
@@ -226,7 +243,7 @@ const avisoCarga = (a) => (a.limpando === 'agora' ? '<span class="recarregando">
 const dicaOtim = (a) => (a.otim ? 'Desligar a Otimização (os efeitos do jogo voltam como estavam). A conta recarrega.' : 'Otimização: o jogo inteiro, sem sombras nem efeitos, usando menos memória. A conta recarrega e volta a caçar sozinha.');
 function renderToolbar() {
   if (emGrade()) {
-    const n = state.accounts.length;
+    const n = naPrincipal().length;
     $('#toolbar').innerHTML = `<span class="grow" id="tb-info">${emDestaque() ? `Destaque: ${esc((state.accounts.find((a) => a.id === state.destaque) || {}).name || '')} grande e ${n - 1} no canto. ⇱ põe uma conta no lugar grande; ⤢ mostra só ela.` : `Tela dividida: ${n} contas ao mesmo tempo. Clique em ⤢ para ver só uma.`}</span>
       <label class="dim" for="tb-zoomg">Zoom</label><select id="tb-zoomg" title="${emDestaque() ? 'Zoom das contas pequenas (a grande usa o zoom dela)' : 'Zoom das contas na tela dividida'}">${opcoesZoom(state.zoomGrade)}</select>`;
     $('#tb-zoomg').onchange = (e) => act('deck:settings', { zoomGrade: Number(e.target.value) });
@@ -245,6 +262,7 @@ function renderToolbar() {
     <button class="icon-btn${a.otim ? ' on' : ''}" id="tb-otim" title="${dicaOtim(a)}">🍃</button>
     <button class="icon-btn${a.eco ? ' on' : ''}" id="tb-eco" title="${a.eco ? 'Desligar a Economia de energia (volta o jogo inteiro)' : 'Economia de energia: mostra só Equipe, Esta Sessão e a caçada, sem o mapa, e gasta menos o PC'}">🔋</button>
     <button class="icon-btn" id="tb-mute" title="${a.muted ? 'Ligar o som' : 'Tirar o som'}">${a.muted ? '🔇' : '🔊'}</button>
+    <button class="btn ghost sm" id="tb-soltar" title="${a.solta ? 'Trazer a conta de volta pra esta janela' : DICA_SOLTAR}">${a.solta ? '⧉ Trazer de volta' : '⧉ Janela solta'}</button>
     <button class="btn ghost sm" id="tb-limpar" title="Limpa o cache e recarrega esta conta. O login continua e ela volta a caçar sozinha.">🧹 Limpar memória</button>
     <button class="btn ghost sm" id="tb-reload" title="Recarregar a página desta conta (o login continua salvo). Atalho: F5 ou Ctrl+R com a conta clicada.">${a.carregando ? '⟳ Recarregando...' : '⟳ Recarregar'}</button>
     <button class="btn ghost sm" id="tb-rename">Renomear</button>
@@ -255,6 +273,7 @@ function renderToolbar() {
   $('#tb-mute').onclick = () => act('deck:mute', a.id, !a.muted);
   $('#tb-otim').onclick = () => act('deck:otim', a.id, !a.otim);
   $('#tb-eco').onclick = () => act('deck:eco', a.id, !a.eco);
+  $('#tb-soltar').onclick = () => act(a.solta ? 'deck:devolver' : 'deck:soltar', a.id);
   $('#tb-reload').onclick = () => act('deck:reload', a.id);
   $('#tb-limpar').onclick = () => act('deck:limpar', a.id);
   $('#tb-remove').onclick = () => act('deck:remove', a.id);
@@ -514,7 +533,9 @@ function renderAjustes() {
     sw('aj-shiny', state.avisos.shiny, 'Avisar quando capturar um shiny', 'Só os shinys que as suas contas pegam, não os que outras pessoas do servidor pegam.'),
     sel('aj-tiervisto', state.avisos.tierS === false ? '' : state.avisos.tierMin || 'A', OPCOES_TIER, '★ Avisar quando aparecer', 'Notificação do Windows com som quando um selvagem desse tier entra na tela da caçada de uma das suas contas. No jogo o S é 1 em 4.096, o A 1 em 256, o B 1 em 16 e o C 1 em 4: com B ou C o aviso toca muito.'),
     sel('aj-tierpego', state.avisos.tierPego === false ? '' : state.avisos.tierMinPego || 'A', OPCOES_TIER, '★ Avisar quando capturar', 'Notificação do Windows com som quando uma das suas contas captura um pokémon desse tier. A escolha é separada da de cima.'),
+    sw('aj-meta', state.avisos.meta !== false, 'Avisar quando cumprir uma meta', 'As metas são criadas na aba Metas.'),
     sw('aj-caiu', state.avisos.caiu, 'Avisar se uma conta sair do jogo', 'Se a página da conta ficar 2 min sem mostrar o jogo.'),
+    sw('aj-atalhos', state.atalhos, '⌨ Trocar de conta com Ctrl+1 a Ctrl+4', 'Na ordem das abas, com o PokeDeck na frente. No Destaque, põe a conta no lugar grande; se ela estiver numa janela solta, mostra essa janela.'),
     '<h2 class="sec">Mapa</h2>',
     (() => { const pct = Math.round((1 / (state.camera || 1) - 1) * 100); return `<div class="item"><div class="grow"><b>🔭 Câmera do mapa: <span id="aj-camera-txt">${pct ? pct + '% mais longe' : 'normal'}</span></b><small>Arraste, ou gire a rodinha do mouse em cima do mapa, pra afastar a câmera em todas as contas, de 0 (normal) a 100% mais longe (o dobro de mapa pra cada lado). Só muda o desenho na tela. Os nomes e as barras de vida ficam menores.</small></div><input type="range" class="range" id="aj-camera" min="0" max="100" step="5" value="${pct}"></div>`; })(),
     sw('aj-tipos', state.tiposNoJogo !== false, '⚔ Tipos embaixo do pokémon em campo', 'Dentro do jogo: o tipo dele, de quem ele apanha (🛡) e ▲/▼ nos selvagens da caçada. A aba ⚔ Tipos continua igual.'),
@@ -547,6 +568,8 @@ function renderAjustes() {
   $('#aj-tiervisto').addEventListener('change', (e) => act('deck:settings', { avisos: e.target.value ? { tierS: true, tierMin: e.target.value } : { tierS: false } }));
   $('#aj-tierpego').addEventListener('change', (e) => act('deck:settings', { avisos: e.target.value ? { tierPego: true, tierMinPego: e.target.value } : { tierPego: false } }));
   on('#aj-caiu', (v) => act('deck:settings', { avisos: { caiu: v } }));
+  on('#aj-meta', (v) => act('deck:settings', { avisos: { meta: v } }));
+  on('#aj-atalhos', (v) => act('deck:settings', { atalhos: v }));
   on('#aj-tipos', (v) => act('deck:settings', { tiposNoJogo: v }));
   on('#aj-recon', (v) => act('deck:settings', { vigia: { reconectar: v } }));
   on('#aj-trava', (v) => act('deck:settings', { vigia: { reabrirTravada: v } }));
@@ -581,6 +604,8 @@ function render() {
   if (page === 'home') renderHome();
   if (page === 'jogo') { renderTabs(); renderToolbar(); renderGrade(); requestAnimationFrame(syncView); }
   if (page === 'recordes') renderRecordes();
+  if (page === 'capturas') renderCapturas();
+  if (page === 'metas') renderMetas();
   if (page === 'diario') { renderDiario(); carregarDiario(); }
   if (page === 'wrapped') { renderWrapped(); carregarDiario(); }
   if (page === 'home') renderBomDia();

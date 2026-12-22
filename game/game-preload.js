@@ -579,8 +579,11 @@ const { ipcRenderer, webFrame } = require('electron');
     let tierFn = null, ligado = false;
     const lidos = new Set(); // arquivos do jogo já olhados: não precisa ler de novo na próxima volta
     const pego = (ev) => {
-      if (ev.kind !== 'throw' || ev.caught !== true || !ev.iv || !tierFn) return;
-      const tier = tierFn(ev);
+      if (ev.kind !== 'throw' || ev.caught !== true) return;
+      let tier = null;
+      try { if (ev.iv && tierFn) tier = tierFn(ev); } catch {}
+      // Pro histórico entram todas as capturas, até as de Tier D e as que vierem antes de achar a função do tier.
+      document.dispatchEvent(new CustomEvent('pokedeck:captura', { detail: JSON.stringify({ sp: String(ev.sp || ''), tier, nivel: Number.isFinite(ev.lv) ? ev.lv : null, shiny: ev.shiny === true, iv: Array.isArray(ev.iv) ? ev.iv : null }) }));
       if (!TIERS.includes(tier)) return;
       document.dispatchEvent(new CustomEvent('pokedeck:tierPego', { detail: JSON.stringify({ sp: String(ev.sp || ''), tier, nivel: Number.isFinite(ev.lv) ? ev.lv : null, shiny: ev.shiny === true }) }));
     };
@@ -689,6 +692,10 @@ const { ipcRenderer, webFrame } = require('electron');
     };
     document.addEventListener('pokedeck:tierVisto', mandar('game:tierVisto'));
     document.addEventListener('pokedeck:tierPego', mandar('game:tierPego'));
+    document.addEventListener('pokedeck:captura', (e) => {
+      let d; try { d = JSON.parse(e.detail); } catch { return; }
+      ipcRenderer.send('game:captura', { sp: String(d.sp || '').slice(0, 40), tier: d.tier, nivel: d.nivel, shiny: d.shiny === true, iv: Array.isArray(d.iv) ? d.iv.slice(0, 6) : null, local: localAtual() });
+    });
     webFrame.executeJavaScript('(' + tierGancho.toString() + ')()').catch(() => {});
   }
 
@@ -856,10 +863,11 @@ const { ipcRenderer, webFrame } = require('electron');
   // ---------- 3) Leitura para o app ----------
   function enviarLeitura() {
     const chip = findChip(), tr = lerTreinador(chip), sessao = lerSessao(), poke = pokemonEmCampo(), local = localAtual();
+    const pct = chip ? parseInt(chip.getAttribute('aria-valuenow') || '', 10) : NaN; // quanto do nível já foi, em %
     ipcRenderer.send('game:leitura', {
       logado: !!chip,
       nick: tr.nick, nivel: tr.nivel, retrato: tr.retrato,
-      xpFaltam: eta.faltam, xphMedido: eta.medido ? Math.round(eta.medido) : null, xphPainel: sessao ? Math.round(sessao.xph) : null,
+      xpFaltam: eta.faltam, xpPct: Number.isFinite(pct) ? pct : null, xphMedido: eta.medido ? Math.round(eta.medido) : null, xphPainel: sessao ? Math.round(sessao.xph) : null,
       sessaoMin: sessao ? sessao.minutos : null, etaMs: eta.ms !== null ? Math.round(eta.ms) : null, etaAprox: eta.aprox,
       eta: eta.ms !== null ? fmtDuration(eta.ms) : null, etaHora: eta.ms ? fmtClock(eta.ms) : null,
       local, pokemon: poke, url: location.pathname, selvagens: tp.dados ? tpSelvagens() : [],

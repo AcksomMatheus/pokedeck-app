@@ -12,6 +12,8 @@
     <button class="nav on" data-page="home" title="Início"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg><span>Início</span></button>
     <button class="nav" data-page="jogo" title="Jogar: suas contas do Pokehunt"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h6m6 0h6"/><circle cx="12" cy="12" r="3"/></svg><span>Jogar</span></button>
     <button class="nav" data-page="recordes" title="Recordes de XP/h por local"><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4m8-4h3a3 3 0 0 1-3 4M12 13v4m-4 3h8"/></svg><span>Recordes</span></button>
+    <button class="nav" data-page="capturas" title="Capturas: o histórico de tudo que as suas contas capturaram"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg><span>Capturas</span></button>
+    <button class="nav" data-page="metas" title="Metas: nível, XP ou capturas, com a previsão de quando você chega"><svg viewBox="0 0 24 24"><path d="M6 21V4m0 1h11l-2.5 3.5L17 12H6"/></svg><span>Metas</span></button>
     <button class="nav" data-page="diario" title="Diário: horas logadas, XP, níveis e locais de cada dia"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4m6-4v4M8 14h3m-3 3h6"/></svg><span>Diário</span></button>
     <button class="nav" data-page="wrapped" title="Wrapped: o resumo da sua semana ou do seu mês"><svg viewBox="0 0 24 24"><rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M3 9h18M12 9v11M12 9c-1.5-3-5-4-5-1.5S10 9 12 9zm0 0c1.5-3 5-4 5-1.5S14 9 12 9z"/></svg><span>Wrapped</span></button>
     <button class="nav" data-page="tipos" title="⚔ Tipos: contra quem o seu pokémon é forte e de quem ele apanha"><svg viewBox="0 0 24 24"><path d="M4 4l9 9m-2 3l-3 3m-2-2l3-3M4 4h3l9 9M20 4l-9 9m2 3l3 3m2-2l-3-3M20 4h-3l-4 4"/></svg><span>Tipos</span></button>
@@ -55,6 +57,38 @@
         </div>
       </header>
       <div class="card"><table class="tbl" id="rec-tbl"></table></div>
+    </section>
+
+    <section class="page" id="page-capturas">
+      <header class="page-head">
+        <div><h1>Histórico de capturas</h1><p class="sub">Tudo que as suas contas capturaram com o PokeDeck aberto. As comuns ficam guardadas por 90 dias; shiny, Tier S e Tier A, para sempre.</p></div>
+      </header>
+      <div class="row cap-filtros">
+        <input id="cap-busca" type="search" placeholder="Buscar pokémon">
+        <select id="cap-conta" title="Conta"><option value="">Todas as contas</option></select>
+        <select id="cap-tier" title="Tier"><option value="">Todos os tiers</option><option value="S">Só Tier S</option><option value="A">Tier A ou melhor</option><option value="B">Tier B ou melhor</option><option value="C">Tier C ou melhor</option></select>
+        <select id="cap-local" title="Local"><option value="">Todos os locais</option></select>
+        <select id="cap-dias" title="Período"><option value="1">Hoje</option><option value="7" selected>Últimos 7 dias</option><option value="30">Últimos 30 dias</option><option value="0">Desde o começo</option></select>
+        <label class="ex-dev"><span>✦ Só shiny</span><span class="switch"><input type="checkbox" id="cap-shiny"><span></span></span></label>
+      </div>
+      <div id="cap-resumo" class="cap-resumo"></div>
+      <div class="card"><table class="tbl" id="cap-tbl"></table></div>
+      <div class="row cap-pag" id="cap-pag" hidden><button class="btn ghost sm" id="cap-ant">‹ Anterior</button><span class="dim" id="cap-pag-txt"></span><button class="btn ghost sm" id="cap-prox">Próxima ›</button></div>
+    </section>
+
+    <section class="page" id="page-metas">
+      <header class="page-head"><div><h1>Metas</h1><p class="sub">Escolha onde quer chegar e acompanhe o progresso e a previsão no ritmo de agora.</p></div></header>
+      <form class="card row" id="mt-form">
+        <select id="mt-conta" title="Conta"></select>
+        <select id="mt-tipo" title="Tipo de meta"><option value="nivel">Chegar no nível</option><option value="xp">Ganhar XP</option><option value="captura">Capturar pokémon</option></select>
+        <input id="mt-alvo" type="text" maxlength="20" autocomplete="off">
+        <input id="mt-sp" type="text" list="mt-especies" placeholder="Qualquer pokémon" autocomplete="off" data-so="captura"><datalist id="mt-especies"></datalist>
+        <select id="mt-tier" title="Tier" data-so="captura"><option value="">Qualquer tier</option><option value="S">Só Tier S</option><option value="A">Tier A ou melhor</option><option value="B">Tier B ou melhor</option><option value="C">Tier C ou melhor</option></select>
+        <label class="ex-dev" data-so="captura"><span>✦ Só shiny</span><span class="switch"><input type="checkbox" id="mt-shiny"><span></span></span></label>
+        <select id="mt-periodo" title="Prazo" data-so="xp captura"><option value="sempre">Até conseguir</option><option value="dia">Por dia</option><option value="semana">Por semana</option></select>
+        <button class="btn">Criar meta</button>
+      </form>
+      <div id="metas" class="cards"></div>
     </section>
 
     <section class="page" id="page-diario">
@@ -125,6 +159,12 @@
         <p>Aparece no HUD do treinador (⏱) e no Início. Ele mede o XP que entrou nos últimos 15 min. No primeiro minuto usa o XP/h do painel da sessão e mostra um <b>~</b> na frente.</p>
         <h3>Recordes</h3>
         <p>Depois de 1 hora caçando num local com o mesmo pokémon em campo, o PokeDeck guarda a média de XP/h dessa hora (o XP que entrou de verdade). Fica só o pokémon com a maior média em cada local. O recorde aparece nos cartões da lista de caçadas, no painel da sessão e na aba Recordes. Cada conta tem os seus recordes.</p>
+        <h3>Capturas</h3>
+        <p>A aba <b>Capturas</b> guarda cada pokémon que as suas contas capturam: nível, IV, tier, shiny, local, conta e hora. Dá pra buscar pelo nome, filtrar e ordenar clicando no título da coluna. O IV é a soma dos seis atributos (o máximo é 186); passe o mouse em cima pra ver cada um. Só entram as capturas feitas com o PokeDeck aberto.</p>
+        <h3>Metas</h3>
+        <p>Na aba <b>Metas</b> você cria metas de nível, de XP ou de capturas, pra uma conta ou pra todas, com prazo por dia, por semana ou até conseguir. A previsão usa o ritmo de agora e conta com a conta caçando sem parar. O jogo só mostra o XP do nível atual, então a previsão de vários níveis à frente é uma <b>estimativa</b>, que melhora conforme as contas sobem de nível. O PokeDeck avisa quando uma meta é cumprida.</p>
+        <h3>Atalhos e janela solta</h3>
+        <p><b>Ctrl+1</b> a <b>Ctrl+4</b> trocam de conta, na ordem das abas, com o PokeDeck na frente. O botão <b>⧉</b> abre a conta numa janela separada, que dá pra pôr no segundo monitor. Ela não recarrega, e o PokeDeck lembra o lugar e o tamanho. Fechar essa janela traz a conta de volta. As extensões da conta continuam funcionando nela, mas os botões das extensões só aparecem na janela principal.</p>
         <h3>Tela dividida</h3>
         <p>Em <b>Jogar</b>, os botões no canto das abas escolhem como ver as contas: <b>▢ Uma conta</b>, <b>▦ Dividir tela</b> (todas do mesmo tamanho: 2 lado a lado, 3 ou 4 em grade) ou <b>◧ Destaque</b> (a conta principal ★ grande e as outras empilhadas no canto; o botão <b>⇱</b> de uma pequena, ou clicar na aba dela, põe ela no lugar grande). O zoom da tela dividida fica na barra de cima. Clique em <b>⤢</b> numa conta para voltar a ver só ela.</p>
         <h3>Conta principal e ordem das abas</h3>
@@ -164,5 +204,7 @@
   <script src="app.js"></script>
   <script src="tipos.js"></script>
   <script src="extensoes.js"></script>
+  <script src="capturas.js"></script>
+  <script src="metas.js"></script>
 </body>
 </html>

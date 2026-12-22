@@ -12,6 +12,9 @@ Pegue o **PokeDeck-Setup.exe** na [última versão](https://github.com/AcksomMat
 - **Início:** um cartão por conta com nível, XP/h, XP que falta, tempo e horário do próximo nível, local da caçada e pokémon em campo. Mostra também se você está batendo o recorde daquele local.
 - **Tempo pro próximo nível:** aparece no HUD do treinador dentro do jogo (⏱), nas abas e no Início.
 - **Recordes de XP/h:** a maior média de XP/h numa hora inteira caçando num local com o mesmo pokémon em campo. Cada conta tem os seus. Aparece nos cartões da lista de caçadas, no painel da sessão e na aba Recordes (filtro por conta, busca, ordenação, exportar e importar).
+- **Capturas:** o histórico de cada captura das suas contas, com nível, IV, tier, shiny, local, conta e hora, busca, filtros e ordem. As comuns ficam 90 dias; shiny, Tier S e Tier A, para sempre (pasta `capturas/` dos dados do app).
+- **Metas:** chegar num nível, ganhar XP ou capturar pokémon (de um tier, shiny ou de uma espécie), por dia, por semana ou até conseguir, com progresso, previsão no ritmo de agora e aviso ao cumprir.
+- **Atalhos e janela solta:** Ctrl+1 a Ctrl+4 trocam de conta, e o ⧉ abre uma conta numa janela separada, pro segundo monitor.
 - **Shinys vistos e pegos:** cada cartão do Início mostra quantos shinys apareceram pra conta hoje (pela aba Sistema do chat, "Um X SHINY apareceu pro <nick>") e quantos ela pegou, e o total da semana. O Diário, o Bom dia e o Wrapped também mostram vistos x pegos e a taxa de captura.
 - **Avisos do Windows:** subiu de nível, shiny capturado (só os das suas contas, pelo contador ✦ da sessão e pela aba Sistema do chat), pokémon raro que apareceu ou foi capturado (cada aviso com o seu tier mínimo, em Ajustes), conta sem ganhar XP, conta reaberta e conta que saiu do jogo.
 - **Tela dividida:** todas as contas ao mesmo tempo, em dois jeitos: **Dividir tela** (todas do mesmo tamanho: 2 lado a lado, 3 ou 4 em grade) ou **Destaque** (a conta principal ★ grande e as outras empilhadas no canto; ⇱ põe outra no lugar grande). Botões Uma conta / Dividir tela / Destaque no canto das abas.
@@ -46,6 +49,8 @@ npm run dist       # instalador e versão portátil para Windows em dist/
 | `main.js` | Janela, bandeja, contas (uma sessão por conta), avisos e onde os recordes ficam |
 | `game/game-preload.js` | Roda dentro do jogo: tempo pro próximo nível, recordes e a leitura para o Início |
 | `tipos.js`, `tipos.json`, `renderer/tipos.js` | ⚔ Tipos: tabela de tipos, tipos de cada espécie e a aba do app |
+| `capturas.js`, `renderer/capturas.js` | Histórico de capturas: arquivos por mês, busca e a aba |
+| `metas.js`, `renderer/metas.js` | Metas: contagem, previsão e a aba |
 | `game/overlay.css` | Visual das etiquetas dentro do jogo |
 | `renderer/` | A tela do app |
 
