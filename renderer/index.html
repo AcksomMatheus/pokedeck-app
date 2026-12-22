@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'">
+  <title>PokeDeck</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav id="rail">
+    <div class="logo" title="PokeDeck"><span class="ball"></span></div>
+    <button class="nav on" data-page="home" title="Início"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg><span>Início</span></button>
+    <button class="nav" data-page="jogo" title="Jogar: suas contas do Pokehunt"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h6m6 0h6"/><circle cx="12" cy="12" r="3"/></svg><span>Jogar</span></button>
+    <button class="nav" data-page="recordes" title="Recordes de XP/h por local"><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4m8-4h3a3 3 0 0 1-3 4M12 13v4m-4 3h8"/></svg><span>Recordes</span></button>
+    <button class="nav" data-page="diario" title="Diário: horas logadas, XP, níveis e locais de cada dia"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4m6-4v4M8 14h3m-3 3h6"/></svg><span>Diário</span></button>
+    <button class="nav" data-page="wrapped" title="Wrapped: o resumo da sua semana ou do seu mês"><svg viewBox="0 0 24 24"><rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M3 9h18M12 9v11M12 9c-1.5-3-5-4-5-1.5S10 9 12 9zm0 0c1.5-3 5-4 5-1.5S14 9 12 9z"/></svg><span>Wrapped</span></button>
+    <button class="nav" data-page="tipos" title="⚔ Tipos: contra quem o seu pokémon é forte e de quem ele apanha"><svg viewBox="0 0 24 24"><path d="M4 4l9 9m-2 3l-3 3m-2-2l3-3M4 4h3l9 9M20 4l-9 9m2 3l3 3m2-2l-3-3M20 4h-3l-4 4"/></svg><span>Tipos</span></button>
+    <div class="rail-fill"></div>
+    <button class="nav" data-page="ajuda" title="Ajuda"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.6v.6M12 17h.01"/></svg><span>Ajuda</span></button>
+    <button class="nav" data-page="ajustes" title="Ajustes"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10l2.1 2.1M4.9 19.1l2.1-2.1m10-10l2.1-2.1"/></svg><span>Ajustes</span></button>
+  </nav>
+
+  <div id="upd" class="upd" hidden></div>
+  <main id="pages">
+    <section class="page on" id="page-home">
+      <header class="page-head">
+        <div><h1>Suas contas</h1><p class="sub">Nível, ritmo e quanto falta pro próximo nível de cada conta, ao vivo.</p></div>
+        <div class="row">
+          <button class="btn ghost" id="home-bomdia" title="Ver de novo o resumo de quando você esteve fora">☀ Bom dia</button>
+          <button class="btn ghost" id="home-wrapped" title="O resumo da sua semana ou do seu mês">🎁 Wrapped</button>
+          <button class="btn" id="home-add">+ Conta</button>
+        </div>
+      </header>
+      <div id="bomdia" class="card bomdia" hidden></div>
+      <div id="home-cards" class="cards"></div>
+      <h2 class="sec">Melhores locais pelo seu recorde</h2>
+      <div id="home-top" class="card list"></div>
+    </section>
+
+    <section class="page jogo" id="page-jogo">
+      <div class="tabs" id="tabs"></div>
+      <div class="toolbar" id="toolbar"></div>
+      <div class="game-area" id="game-area"><p class="dim">Carregando o jogo...</p></div>
+    </section>
+
+    <section class="page" id="page-recordes">
+      <header class="page-head">
+        <div><h1>Recordes de XP/h</h1><p class="sub">A maior média de XP/h numa hora inteira de cada conta em cada local, com o pokémon que estava em campo.</p></div>
+        <div class="row">
+          <select id="rec-conta" title="Mostrar os recordes de qual conta"><option value="">Todas as contas</option></select>
+          <input id="rec-busca" type="search" placeholder="Buscar local ou pokémon">
+          <button class="btn ghost" id="rec-imp">Importar</button>
+          <button class="btn ghost" id="rec-exp">Exportar</button>
+        </div>
+      </header>
+      <div class="card"><table class="tbl" id="rec-tbl"></table></div>
+    </section>
+
+    <section class="page" id="page-diario">
+      <header class="page-head">
+        <div><h1>Diário das contas</h1><p class="sub">Horas logadas, XP, níveis ganhos e onde cada conta caçou, dia a dia. Fica só neste PC (os últimos 90 dias).</p></div>
+        <div class="row"><select id="dia-conta" title="Mostrar o diário de qual conta"><option value="">Todas as contas</option></select></div>
+      </header>
+      <div id="dia-resumo" class="cards"></div>
+      <h2 class="sec">Dia a dia</h2>
+      <div class="card"><table class="tbl" id="dia-tbl"></table></div>
+    </section>
+
+    <section class="page" id="page-wrapped">
+      <header class="page-head">
+        <div><h1>Wrapped</h1><p class="sub">O resumo do período, no total e por conta, num cartão pra guardar ou mandar pros amigos.</p></div>
+        <div class="row">
+          <select id="wr-periodo" title="Período">
+            <option value="semana">Esta semana</option>
+            <option value="semana-1">Semana passada</option>
+            <option value="mes">Este mês</option>
+            <option value="mes-1">Mês passado</option>
+          </select>
+          <select id="wr-conta" title="Conta"><option value="">Todas as contas</option></select>
+        </div>
+      </header>
+      <div class="wr-wrap"><div id="wr-card" class="wr-card"></div></div>
+      <div class="row wr-acoes">
+        <button class="btn" id="wr-salvar">Salvar imagem</button>
+        <button class="btn ghost" id="wr-copiar">Copiar</button>
+      </div>
+    </section>
+
+    <section class="page" id="page-tipos">
+      <header class="page-head">
+        <div><h1>⚔ Tipos</h1><p class="sub">Contra quem o seu pokémon é forte, de quem ele apanha e como ele se sai nos selvagens da caçada de agora.</p></div>
+        <div class="row">
+          <input id="tp-busca" type="search" list="tp-lista" placeholder="Ver outro pokémon..." autocomplete="off">
+          <datalist id="tp-lista"></datalist>
+        </div>
+      </header>
+      <div id="tp-contas" class="tp-contas"></div>
+      <div id="tp-hero"></div>
+      <div id="tp-caca"></div>
+      <div class="tp-tab-head">
+        <h2 class="sec">Tabela de tipos</h2>
+        <div class="modos" id="tp-modo"><button class="tab-modo on" data-vista="mapa" title="Pra cada tipo: quem bate forte nele e em quem ele bate forte">Por tipo</button><button class="tab-modo" data-vista="grade" title="Os 18 tipos atacando os 18 tipos">Tabela completa</button></div>
+      </div>
+      <div id="tp-tabela"></div>
+    </section>
+
+    <section class="page" id="page-ajuda">
+      <header class="page-head"><div><h1>Ajuda</h1></div></header>
+      <div class="card prose">
+        <h3>Contas</h3>
+        <p>Cada conta tem o seu login separado, guardado só neste PC. Clique em <b>+ Conta</b> e entre no Pokehunt como faria no navegador. Todas as contas continuam caçando mesmo quando você está vendo outra ou com o app na bandeja.</p>
+        <h3>Avisos de shiny</h3>
+        <p>O PokeDeck avisa quando uma das suas contas captura um shiny: ele olha o contador ✦ do painel da sessão e a aba Sistema do chat, onde só vale a linha com o nick da própria conta. Os shinys de outros jogadores não geram aviso.</p>
+        <h3>Tempo pro próximo nível</h3>
+        <p>Aparece no HUD do treinador (⏱) e no Início. Ele mede o XP que entrou nos últimos 15 min. No primeiro minuto usa o XP/h do painel da sessão e mostra um <b>~</b> na frente.</p>
+        <h3>Recordes</h3>
+        <p>Depois de 1 hora caçando num local com o mesmo pokémon em campo, o PokeDeck guarda a média de XP/h dessa hora (o XP que entrou de verdade). Fica só o pokémon com a maior média em cada local. O recorde aparece nos cartões da lista de caçadas, no painel da sessão e na aba Recordes. Cada conta tem os seus recordes.</p>
+        <h3>Tela dividida</h3>
+        <p>Em <b>Jogar</b>, os botões no canto das abas escolhem como ver as contas: <b>▢ Uma conta</b>, <b>▦ Dividir tela</b> (todas do mesmo tamanho: 2 lado a lado, 3 ou 4 em grade) ou <b>◧ Destaque</b> (a conta principal ★ grande e as outras empilhadas no canto; o botão <b>⇱</b> de uma pequena, ou clicar na aba dela, põe ela no lugar grande). O zoom da tela dividida fica na barra de cima. Clique em <b>⤢</b> numa conta para voltar a ver só ela.</p>
+        <h3>Conta principal e ordem das abas</h3>
+        <p>A <b>★</b> marca a conta principal: ela fica em primeiro e é a que abre selecionada. Para mudar a ordem das outras, arraste as abas lá em cima.</p>
+        <h3>Diário e vigia</h3>
+        <p>O Diário conta as horas logadas, o XP, os níveis e os locais de cada conta por dia. O vigia avisa quando uma conta está caçando sem ganhar XP há alguns minutos, reabre sozinho a conta cuja página travou e, quando a conexão cai e o jogo volta para a página inicial, clica em <b>Jogar grátis</b> e <b>Continuar</b> para entrar de novo. Os dois se ajustam em Ajustes.</p>
+        <h3>Bom dia e Wrapped</h3>
+        <p>Quando você volta pro PC depois de pelo menos 3 h longe, o Início mostra o <b>Bom dia</b>: o que cada conta fez nesse tempo (horas caçando, XP, níveis, shinys, locais e se alguma caiu e voltou). O botão <b>☀ Bom dia</b> abre o último de novo. O <b>Wrapped</b> resume a semana ou o mês, no total ou por conta, e dá para salvar como imagem ou copiar.</p>
+        <h3>⚔ Tipos</h3>
+        <p>Embaixo do pokémon em campo, dentro do jogo, aparecem o tipo dele e, depois do <b>🛡</b>, os tipos que dão 2x ou 4x nele (em quem ele bate forte o próprio jogo já mostra no "Contra"). Na linha de baixo ficam os selvagens que apareceram na caçada desde que a conta chegou: <b>▲</b> quando o seu pokémon leva vantagem, <b>▼</b> quando é o contrário. A aba <b>⚔ Tipos</b> mostra tudo isso maior, de cada conta, com os melhores tipos de golpe pra caçada de agora e a tabela de tipos inteira. Pra ver outro pokémon, digite o nome na busca. Dá pra esconder dentro do jogo em Ajustes.</p>
+        <h3>🧹 Limpar memória</h3>
+        <p>Com as horas, a página do jogo vai juntando memória. O <b>🧹</b> (no cabeçalho de cada conta, na barra de cima e em "🧹 Limpar todas", ao lado das abas) limpa o cache da conta e recarrega a página: <b>o login continua</b> e ela volta a caçar sozinha, com a 🔋 se estava ligada. O PokeDeck também faz isso sozinho quando a conta passa do limite ou de tempos em tempos (Ajustes › Economia), sempre uma conta por vez e nunca a que você está olhando. A memória de cada conta aparece no cabeçalho e fica laranja quando passa do limite.</p>
+        <h3>🔋 Economia de energia</h3>
+        <p>O botão <b>🔋</b> (na barra de cima, ou no cabeçalho de cada conta na tela dividida) deixa a página do jogo só com a <b>Equipe</b>, a <b>Esta Sessão</b> e a <b>caçada</b>, num fundo escuro, sem o mapa e sem animações. A caçada continua normal e nada é clicado no jogo. Em Ajustes dá pra ligar sozinho nas contas que estão no fundo. Desligando, a página volta exatamente como estava.</p>
+        <h3>Economia</h3>
+        <p>As contas que não estão na tela ficam sem som e sem animações (elas continuam caçando). Em Ajustes dá para ligar um limite de memória: a conta que passar dele é reaberta sozinha.</p>
+        <h3>Se algo parar de aparecer</h3>
+        <p>O Pokehunt muda bastante. Se o tempo ou os recordes sumirem, recarregue a conta (botão ⟳). Se continuar, o jogo mudou a tela e o PokeDeck precisa de uma atualização.</p>
+        <p class="dim">Projeto independente, sem ligação com o Pokehunt. O app lê a tela do jogo e não joga por você. O único clique é para voltar pro jogo quando a conexão cai, e ele nunca digita senha.</p>
+      </div>
+    </section>
+
+    <section class="page" id="page-ajustes">
+      <header class="page-head"><div><h1>Ajustes</h1></div></header>
+      <div class="card list" id="ajustes"></div>
+    </section>
+  </main>
+
+  <div id="toasts"></div>
+  <script src="app.js"></script>
+  <script src="tipos.js"></script>
+</body>
+</html>

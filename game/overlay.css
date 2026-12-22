@@ -1,0 +1,93 @@
+/* Etiqueta padrão (usada só se o HUD do jogo não for encontrado) */
+.phx-eta {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(20, 22, 34, 0.85);
+  border: 1px solid rgba(255, 196, 0, 0.55);
+  color: #ffd75e;
+  font: 600 11px/1.5 system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: help;
+  vertical-align: middle;
+}
+.phx-eta.phx-wait { opacity: 0.7; }
+
+/* Dentro do HUD do treinador: mesma fonte e cor do "Nível", na linha do nome */
+.phx-host { position: relative; }
+.phx-eta.phx-hud {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--fr-gold, #f8d030);
+  font: normal 16px/16px var(--gb-font, monospace);
+  text-shadow: 1px 0 var(--fr-red-dk, #5a1a10), 0 1px var(--fr-red-dk, #5a1a10), 1px 1px var(--fr-red-dk, #5a1a10);
+  pointer-events: auto;
+}
+
+/* Recorde de XP/h por local (cartões da lista de caçadas e painel da sessão) */
+.phx-rec {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--fr-gold, #f8d030);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: help;
+}
+.phx-rec > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phx-rec > img { width: 24px; height: 24px; flex: none; image-rendering: pixelated; object-fit: contain; }
+.phx-rec-card {
+  grid-column: 1 / -1;
+  margin: 2px 0;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.28);
+}
+.phx-rec-run { margin-top: 6px; }
+
+/* O aviso de ginásio da caçada ("Recomendado pro Brock · Ir") só aparece quando a página é estreita (quadradinhos
+   da tela dividida) e toma o espaço do jogo: o PokeDeck esconde. Na tela larga o próprio jogo já não mostra. */
+.pm-now .pm-now-next { display: none !important; }
+
+/* Números a mais embaixo do "Esta Sessão": Raw XP/h e abates, arremessos, capturas e gasto por hora */
+.phx-extra { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 1.2; }
+.phx-extra img { width: 18px; height: 18px; flex: none; image-rendering: pixelated; object-fit: contain; }
+.phx-extra-raw { display: flex; align-items: center; gap: 5px; padding: 3px 6px; border-radius: 6px; background: rgba(0, 0, 0, 0.28); cursor: help; }
+.phx-extra-raw > span { opacity: 0.85; }
+.phx-extra-raw > b { margin-left: auto; color: var(--fr-gold, #f8d030); }
+.phx-extra-grade { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.phx-extra-item { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 5px; align-items: center; padding: 3px 6px; border-radius: 6px; background: rgba(0, 0, 0, 0.2); min-width: 0; cursor: help; }
+.phx-extra-item > img { grid-row: 1 / 3; }
+.phx-extra-item > small { opacity: 0.8; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phx-extra-item > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ⚔ Tipos: embaixo do pokémon em campo (tipo, forte contra, cuidado com e os selvagens desta caçada) */
+.phx-tipos {
+  display: flex; flex-direction: column; gap: 3px;
+  margin: 4px 0 2px; padding: 4px 6px; border-radius: 6px;
+  background: rgba(0, 0, 0, 0.3);
+  font: 600 11px/1.3 system-ui, sans-serif; color: #e9ecf5;
+}
+.phx-t-l { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; min-width: 0; }
+.phx-t-l > i { opacity: .6; font-style: normal; }
+.phx-t-r { color: var(--fr-gold, #f8d030); margin-right: 2px; white-space: nowrap; cursor: help; }
+.phx-tp {
+  display: inline-flex; align-items: center; gap: 2px; padding: 0 6px; border-radius: 999px; white-space: nowrap;
+  background: color-mix(in srgb, var(--c) 78%, #000); color: #fff; text-shadow: 0 1px 1px rgba(0, 0, 0, .45);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 60%, #fff);
+}
+.phx-t-s { padding: 0 5px; border-radius: 4px; background: rgba(255, 255, 255, .08); white-space: nowrap; cursor: help; }
+.phx-t-s.up { color: #59f0a5; background: rgba(69, 227, 155, .14); }
+.phx-t-s.down { color: #ff8391; background: rgba(255, 107, 122, .14); }
+.phx-t-s.eq { color: #c9cde0; }

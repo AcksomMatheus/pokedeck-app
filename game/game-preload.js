@@ -1,0 +1,776 @@
+// PokeDeck — roda dentro de cada conta do Pokehunt (mundo isolado, como uma extensão).
+// 1) Tempo pro próximo nível no HUD do treinador (o content.js da extensão).
+// 2) Recorde de XP/h por local com o pokémon em campo (o recordes.js da extensão); os recordes ficam
+//    no app, e cada conta tem os seus. Também avisa o app quando esta conta captura um shiny
+//    e quando aparece um selvagem Tier S na caçada (lido da conexão do jogo, só escutando).
+// 3) Uma leitura a cada poucos segundos para o Início do app (nível, XP/h, local, tempo pro nível...).
+// Só lê a tela e acrescenta etiquetas. O único clique é para voltar pro jogo quando a conexão cai
+// ("Jogar grátis" → "Continuar"), e pode ser desligado em Ajustes.
+const { ipcRenderer, webFrame } = require('electron');
+
+(() => {
+  'use strict';
+  const host = location.hostname.replace(/^www\./, '');
+  if (!/(^|\.)pokehunt\.com\.br$/.test(host) && !/^(localhost|127\.0\.0\.1)$/.test(host)) return;
+
+  // ---------- Utilitários ----------
+  const fmtNum = (n) => Math.round(n).toLocaleString('pt-BR');
+  const isVisible = (el) => el && el.getClientRects().length > 0;
+  const chave = (nome) => (nome || '').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+  function parseFull(text) {
+    const digits = (text || '').replace(/\D/g, '');
+    return digits ? Number(digits) : null;
+  }
+  // "850", "12,3 mil", "1,2 mi", "12.3K"
+  function parseCompact(text) {
+    const m = (text || '').replace(/ /g, ' ').match(/([\d.,]+)\s*([a-zA-Z]+)?/);
+    if (!m) return null;
+    const suffix = (m[2] || '').toLowerCase();
+    const mult = { mil: 1e3, k: 1e3, mi: 1e6, m: 1e6, mn: 1e6, bi: 1e9, b: 1e9, bn: 1e9 }[suffix];
+    if (mult) { const n = parseFloat(m[1].replace(',', '.')); return Number.isFinite(n) ? n * mult : null; }
+    const digits = m[1].replace(/\D/g, '');
+    return digits ? Number(digits) : null;
+  }
+  function fmtDuration(ms) {
+    if (!Number.isFinite(ms) || ms < 0) return '?';
+    const totalMin = Math.ceil(ms / 60000);
+    if (totalMin < 1) return '< 1 min';
+    const d = Math.floor(totalMin / 1440), h = Math.floor((totalMin % 1440) / 60), min = totalMin % 60;
+    if (d > 0) return `${d}d ${h}h`;
+    if (h > 0) return `${h}h ${String(min).padStart(2, '0')}min`;
+    return `${min} min`;
+  }
+  function fmtShort(ms) {
+    if (!Number.isFinite(ms) || ms < 0) return '?';
+    const totalMin = Math.ceil(ms / 60000);
+    if (totalMin < 1) return '<1m';
+    const d = Math.floor(totalMin / 1440), h = Math.floor((totalMin % 1440) / 60), min = totalMin % 60;
+    if (d > 0) return `${d}d${h}h`;
+    if (h > 0) return `${h}h${String(min).padStart(2, '0')}`;
+    return `${min}m`;
+  }
+  function fmtClock(ms) {
+    const at = new Date(Date.now() + ms);
+    const sameDay = at.toDateString() === new Date().toDateString();
+    const hm = at.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    return sameDay ? hm : `${at.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${hm}`;
+  }
+  const fmtData = (t) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+  // ---------- Leitura da tela do jogo ----------
+  function findChip() {
+    const chips = [...document.querySelectorAll('.pm-chip-xp')];
+    return chips.find(isVisible) || chips[0] || null;
+  }
+  function lerSessao() {
+    const run = document.querySelector('.pm-run');
+    const stat = run && run.querySelector('.pm-stat.xp');
+    const valor = stat && stat.querySelector('b');
+    if (!valor || valor.querySelector('.pm-wait')) return null;
+    const xph = parseCompact(valor.textContent);
+    if (!xph) return null;
+    const minutos = parseInt((run.querySelector('.pm-run-time') || {}).textContent?.replace(/\D/g, '') || '', 10);
+    return { xph, minutos: Number.isFinite(minutos) ? minutos : null, rotulo: ((stat.querySelector('small') || {}).textContent || 'XP/h').trim() };
+  }
+  // <span> = caçando nesse local; <b> = saindo/trocando de caçada
+  function localAtual() {
+    const now = document.querySelector('.pm-now .pm-now-line');
+    if (now) {
+      const span = now.querySelector(':scope > span');
+      if (span && span.textContent.trim()) return span.textContent.trim();
+      if (now.querySelector(':scope > b')) return null;
+    }
+    const lista = document.querySelector('.poke-hunts:not([hidden])');
+    const card = lista && lista.querySelector('.ph-card.here:not(.city) .ph-pick strong');
+    return card && card.textContent.trim() ? card.textContent.trim() : null;
+  }
+  function pokemonEmCampo() {
+    const head = document.querySelector('.poke-field-head');
+    const nomeEl = head && head.querySelector('strong');
+    if (!nomeEl) return null;
+    const nome = [...nomeEl.childNodes].filter((n) => !(n.nodeType === 1 && n.classList.contains('poke-shiny'))).map((n) => n.textContent).join('').trim();
+    if (!nome) return null;
+    const art = document.querySelector('.poke-field-art');
+    return {
+      nome,
+      nivel: ((head.querySelector(':scope > span') || {}).textContent || '').trim(),
+      shiny: !!nomeEl.querySelector('.poke-shiny'),
+      img: art ? new URL(art.getAttribute('src') || '', location.href).href : '',
+    };
+  }
+  function lerTreinador(chip) {
+    const box = chip && (chip.closest('.header-character') || chip.closest('.header-character-id'));
+    const nomeEl = (box || document).querySelector('.header-character-name');
+    const nick = nomeEl ? nomeEl.textContent.trim().replace(/\s+/g, ' ') : null;
+    // O nível do treinador fica no <em> do lado da vocação ("Sem vocação <em>3</em>").
+    const em = (box || document).querySelector('.header-character-vocation em');
+    const txt = box ? box.textContent.replace(/\s+/g, ' ') : '';
+    const m = (em && em.textContent.match(/(\d+)/)) || txt.match(/n[ií]vel\s*(\d+)/i) || txt.match(/\b(?:lv|lvl)\.?\s*(\d+)/i);
+    const retrato = box && box.querySelector('img');
+    return { nick, nivel: m ? Number(m[1]) : null, retrato: retrato ? retrato.src : '' };
+  }
+
+  // ---------- 1) Tempo pro próximo nível ----------
+  const WINDOW_MS = 15 * 60 * 1000, MIN_SPAN_MS = 60 * 1000, STORE_KEY = 'pokedeck-eta-samples';
+  let samples = (() => { try { const s = JSON.parse(sessionStorage.getItem(STORE_KEY) || '[]'); return Array.isArray(s) ? s.filter((x) => Date.now() - x.t < WINDOW_MS) : []; } catch { return []; } })();
+  let badge = null;
+  const eta = { faltam: null, medido: null, painel: null, ms: null, aprox: false };
+
+  function record(left) {
+    const now = Date.now();
+    const last = samples[samples.length - 1];
+    if (last && left > last.left) samples = []; // subiu de nível: recomeça
+    const prev = samples[samples.length - 1];
+    if (!prev || prev.left !== left || now - prev.t > 10000) samples.push({ t: now, left });
+    samples = samples.filter((s) => now - s.t < WINDOW_MS);
+    if (samples.length > 400) samples.splice(1, samples.length - 400);
+    try { sessionStorage.setItem(STORE_KEY, JSON.stringify(samples)); } catch {}
+  }
+  function measuredRate() {
+    if (samples.length < 2) return null;
+    const first = samples[0], last = samples[samples.length - 1];
+    const span = last.t - first.t, gained = first.left - last.left;
+    if (span < MIN_SPAN_MS || gained <= 0) return null;
+    return { perHour: (gained / span) * 3600000, spanMin: Math.round(span / 60000) };
+  }
+  function ensureBadge(chip) {
+    if (!badge) { badge = document.createElement('span'); badge.className = 'phx-eta'; }
+    const hostEl = chip.closest('.header-character') || chip.closest('.header-character-id');
+    const name = hostEl && hostEl.querySelector('.header-character-name');
+    if (hostEl && name && isVisible(name)) {
+      hostEl.classList.add('phx-host');
+      badge.classList.add('phx-hud');
+      if (badge.parentElement !== hostEl) hostEl.appendChild(badge);
+      const hostBox = hostEl.getBoundingClientRect(), nameBox = name.getBoundingClientRect();
+      const column = chip.closest('.header-character-id') || chip.parentElement;
+      let rightEdge = chip.getBoundingClientRect().right;
+      for (const child of column.querySelectorAll('*')) {
+        if (child === badge || badge.contains(child) || !isVisible(child)) continue;
+        rightEdge = Math.max(rightEdge, child.getBoundingClientRect().right);
+      }
+      badge.style.top = `${Math.round(nameBox.top - hostBox.top)}px`;
+      badge.style.height = `${Math.round(nameBox.height)}px`;
+      badge.style.right = `${Math.max(0, Math.round(hostBox.right - rightEdge))}px`;
+      const room = rightEdge - nameBox.left - badge.offsetWidth - 8;
+      name.style.maxWidth = room > 40 ? `${Math.floor(room)}px` : '';
+    } else {
+      badge.classList.remove('phx-hud');
+      badge.style.top = badge.style.height = badge.style.right = '';
+      if (chip.nextElementSibling !== badge) chip.insertAdjacentElement('afterend', badge);
+    }
+    return badge;
+  }
+  function tickEta() {
+    const chip = findChip();
+    if (!chip) { if (badge) badge.remove(); eta.faltam = null; return; }
+    const left = parseFull(chip.getAttribute('title'));
+    if (left === null) return;
+    record(left);
+    const sessao = lerSessao(), measured = measuredRate(), el = ensureBadge(chip);
+    eta.faltam = left; eta.medido = measured ? measured.perHour : null; eta.painel = sessao ? sessao.xph : null;
+    const lines = [`Faltam ${fmtNum(left)} XP para o próximo nível do treinador.`];
+    lines.push(measured ? `Ritmo medido: ${fmtNum(measured.perHour)} XP/h (últimos ${measured.spanMin} min).` : 'Ritmo medido: ainda medindo (precisa de ~1 min de XP entrando).');
+    if (sessao) lines.push(`Painel da sessão: ${sessao.rotulo} ${fmtNum(sessao.xph)}.`);
+    const rate = measured ? measured.perHour : sessao ? sessao.xph : null;
+    eta.aprox = !measured && !!sessao;
+    if (left === 0) { el.textContent = '⏱0m'; el.classList.remove('phx-wait'); eta.ms = 0; }
+    else if (rate) {
+      const ms = (left / rate) * 3600000;
+      eta.ms = ms;
+      el.textContent = `⏱${eta.aprox ? '~' : ''}${el.classList.contains('phx-hud') ? fmtShort(ms) : fmtDuration(ms)}`;
+      el.classList.remove('phx-wait');
+      lines.push(`Faltam ${fmtDuration(ms)}: próximo nível por volta de ${fmtClock(ms)}.`);
+      if (eta.aprox) lines.push('(~ = estimativa pelo XP/h do painel até a medição ficar pronta)');
+    } else { el.textContent = '⏱…'; el.classList.add('phx-wait'); eta.ms = null; }
+    el.title = lines.join('\n');
+  }
+
+  // ---------- 2) Recordes de XP/h por local ----------
+  // O recorde é a MÉDIA de XP/h numa hora inteira com o mesmo pokémon em campo, no mesmo local: o XP que o treinador
+  // ganhou de verdade (o "faltam N XP" da barrinha) nos últimos 60 min. Trocou de local ou de pokémon, ou ficou mais
+  // de 2 min sem leitura, a hora começa de novo. Fica salvo só o pokémon com a maior média em cada local.
+  const JANELA_MS = 60 * 60000;
+  let trilha = null; // { local, poke, amostras: [[quando, xpAcumulado]], acum, ultFaltam, ultEm }
+  let recordes = {}, carregado = false;
+  ipcRenderer.invoke('game:recordes').then((r) => { recordes = r || {}; carregado = true; }).catch(() => { carregado = true; });
+  ipcRenderer.on('deck:recordes', (_e, r) => { recordes = r || {}; });
+
+  function registrar() {
+    const local = localAtual(), poke = pokemonEmCampo(), faltam = eta.faltam, agora = Date.now();
+    if (!local || !poke || !Number.isFinite(faltam)) return;
+    const pk = `${poke.shiny ? 1 : 0}|${poke.nome}`;
+    if (!trilha || trilha.local !== local || trilha.poke !== pk || agora - trilha.ultEm > 120000) {
+      trilha = { local, poke: pk, amostras: [[agora, 0]], acum: 0, ultFaltam: faltam, ultEm: agora };
+      return;
+    }
+    const d = trilha.ultFaltam - faltam;
+    if (d > 0) trilha.acum += d; // subiu de nível: o "faltam" pula pra cima e só esse pedacinho não conta
+    trilha.ultFaltam = faltam; trilha.ultEm = agora;
+    const am = trilha.amostras;
+    if (agora - am[am.length - 1][0] >= 30000) am.push([agora, trilha.acum]);
+    while (am.length > 2 && agora - am[1][0] >= JANELA_MS) am.shift();
+    const dt = agora - am[0][0];
+    if (dt < JANELA_MS) return; // ainda não fechou 1 hora com esse pokémon aqui
+    const xph = Math.round((trilha.acum - am[0][1]) / (dt / 3600000));
+    if (!(xph > 0)) return;
+    const k = chave(local), atual = recordes[k];
+    if (atual && atual.metodo === '1h' && atual.xph >= xph) return;
+    const r = { metodo: '1h', chave: k, local, xph, rotulo: 'XP/h', minutos: Math.round(dt / 60000), pokemon: poke.nome, nivel: poke.nivel || '', shiny: !!poke.shiny, img: poke.img || '', quando: agora };
+    recordes[k] = r; // já vale aqui; o app confirma e manda a todas as contas
+    ipcRenderer.send('game:recorde', r);
+  }
+  const textoRecorde = (r) => `${fmtNum(r.xph)} XP/h · ${r.shiny ? '✦' : ''}${r.pokemon}${r.nivel ? ' ' + r.nivel : ''}`;
+  const dicaRecorde = (r) => [
+    `Seu recorde em ${r.local}: média de ${fmtNum(r.xph)} XP/h numa hora inteira`,
+    `Pokémon em campo: ${r.shiny ? '✦ ' : ''}${r.pokemon}${r.nivel ? ' ' + r.nivel : ''}`,
+    `Medido de ${r.minutos} min caçando com ele, em ${fmtData(r.quando)}${r.conta ? ` (${r.conta})` : ''}`,
+  ].join('\n');
+  const sig = (r) => `${r.xph}|${r.pokemon}|${r.nivel}`;
+  function montarSelo(r, classe) {
+    const el = document.createElement('span');
+    el.className = `phx-rec ${classe}`;
+    el.title = dicaRecorde(r);
+    if (r.img) { const img = document.createElement('img'); img.src = r.img; img.alt = ''; el.appendChild(img); }
+    const txt = document.createElement('span');
+    txt.textContent = `🏆 ${textoRecorde(r)}`;
+    el.appendChild(txt);
+    el.dataset.sig = sig(r);
+    return el;
+  }
+  function mostrarNosCartoes() {
+    for (const card of document.querySelectorAll('.poke-hunts .ph-card[data-id]:not(.city)')) {
+      const nome = (card.querySelector('.ph-pick strong') || {}).textContent;
+      const r = recordes[chave(nome)], velho = card.querySelector('.phx-rec');
+      if (!r) { if (velho) velho.remove(); continue; }
+      if (velho && velho.dataset.sig === sig(r)) continue;
+      if (velho) velho.remove();
+      const selo = montarSelo(r, 'phx-rec-card'), go = card.querySelector('.ph-go');
+      if (go) card.insertBefore(selo, go); else card.appendChild(selo);
+    }
+  }
+  function mostrarNaSessao() {
+    const run = document.querySelector('.pm-run:not([hidden])');
+    if (!run) return;
+    const local = localAtual(), r = local ? recordes[chave(local)] : null;
+    let linha = run.querySelector('.phx-rec-run');
+    if (!r) { if (linha) linha.remove(); return; }
+    if (linha && linha.dataset.sig === sig(r) && linha.parentElement === run) return;
+    if (linha) linha.remove();
+    run.appendChild(montarSelo(r, 'phx-rec-run'));
+  }
+
+  // ---------- 2a') Números a mais no "Esta Sessão" ----------
+  // Embaixo do painel: Raw XP/h (o XP antes do bônus de novato e dos boosts) e, por hora, abates, arremessos,
+  // capturas e gasto. Os por hora saem dos próprios números do painel (contagem ÷ minutos da sessão); o gasto vem da
+  // dica do Lucro/h ("Gasto: N/h"). O Raw vem da mensagem hunt-analyzer-update da conexão do jogo (o mesmo número
+  // da janela Hunt Analyzer); se o jogo não mandar, a linha some. Os ícones são os do próprio painel.
+  const fmtCurto = (n) => new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+  let analisador = null; // { raw, ms, em }
+  document.addEventListener('pokedeck:analisador', (e) => {
+    try { const d = JSON.parse(e.detail); if (Number.isFinite(d.raw) && d.ms > 0) analisador = { raw: d.raw, ms: d.ms, em: Date.now() }; } catch {}
+  });
+  function minutosDaSessao(run) {
+    const t = ((run.querySelector('.pm-run-time') || {}).textContent || '').toLowerCase();
+    const h = t.match(/(\d+)\s*h/), m = t.match(/(\d+)\s*min/);
+    if (!h && !m) return null;
+    return (h ? Number(h[1]) * 60 : 0) + (m ? Number(m[1]) : 0);
+  }
+  function contagem(run, tipo) {
+    const b = run.querySelector(`.pm-stat.${tipo} b`);
+    if (!b || b.querySelector('.pm-wait')) return null;
+    return parseCompact(b.textContent.split('·')[0]);
+  }
+  const iconeDe = (run, tipo) => { const i = run.querySelector(`.pm-stat.${tipo} img`); return i ? i.getAttribute('src') : ''; };
+  function mostrarExtras() {
+    const run = document.querySelector('.pm-run:not([hidden])');
+    if (!run) return;
+    const min = minutosDaSessao(run);
+    const porHora = (n) => (n === null || !min ? null : n * 60 / min);
+    const gold = run.querySelector('.pm-stat.gold');
+    const gm = ((gold && gold.getAttribute('title')) || '').match(/(?:Gasto|Spent):\s*([^/]+)\/h/i);
+    const gasto = gm ? parseCompact(gm[1]) : null;
+    const raw = analisador && Date.now() - analisador.em < 3 * 60000 ? analisador.raw * 36e5 / analisador.ms : null;
+    const itens = [
+      { k: 'kills', rot: 'Abates', v: porHora(contagem(run, 'kills')), aprox: true },
+      { k: 'throws', rot: 'Arremessos', v: porHora(contagem(run, 'throws')), aprox: true },
+      { k: 'dex', rot: 'Capturas', v: porHora(contagem(run, 'dex')), aprox: true },
+      { k: 'gold', rot: 'Gasto/h', v: gasto, aprox: false },
+    ];
+    const sigAtual = JSON.stringify([raw === null ? null : Math.round(raw / 100), itens.map((i) => (i.v === null ? null : Math.round(i.v))), itens.map((i) => iconeDe(run, i.k)), iconeDe(run, 'xp')]);
+    let el = run.querySelector('.phx-extra');
+    if (el && el.dataset.sig === sigAtual) { if (run.lastElementChild !== el) run.appendChild(el); return; }
+    if (!el) { el = document.createElement('div'); el.className = 'phx-extra'; }
+    el.dataset.sig = sigAtual;
+    el.textContent = '';
+    const icone = (src) => { const i = document.createElement('img'); i.alt = ''; if (src) i.src = src; else i.hidden = true; return i; };
+    if (raw !== null) {
+      const linha = document.createElement('div');
+      linha.className = 'phx-extra-raw';
+      linha.title = 'Raw XP/h: o XP por hora antes do bônus de novato e dos boosts (o mesmo do Hunt Analyzer do jogo)';
+      const r = document.createElement('span'); r.textContent = 'Raw XP/h';
+      const b = document.createElement('b'); b.textContent = fmtCurto(raw);
+      linha.append(icone(iconeDe(run, 'xp')), r, b);
+      el.appendChild(linha);
+    }
+    const grade = document.createElement('div');
+    grade.className = 'phx-extra-grade';
+    for (const i of itens) {
+      const c = document.createElement('div');
+      c.className = `phx-extra-item phx-${i.k}`;
+      c.title = i.aprox ? `${i.rot} por hora nesta sessão (contagem do painel ÷ ${min || 0} min)` : 'Gasto por hora nesta sessão: Poké Balls e poções que o time usou';
+      const r = document.createElement('small'); r.textContent = i.rot;
+      const b = document.createElement('b');
+      b.textContent = i.v === null ? '—' : (i.aprox ? `≈ ${fmtCurto(i.v)}/h` : fmtCurto(i.v));
+      c.append(icone(iconeDe(run, i.k)), r, b);
+      grade.appendChild(c);
+    }
+    el.appendChild(grade);
+    run.appendChild(el);
+  }
+
+  // ---------- 2b) Shiny capturado por esta conta ----------
+  // O painel da sessão mostra as capturas como "12" ou "12 · ✦1" (.pm-stat.dex): o ✦ conta os shinys desta sessão.
+  // Quando ele sobe, a conta pegou um shiny. O nome vem do cartão que o jogo mostra na hora (.pm-fanfare.rare,
+  // "Shiny! Squirtle"). O cartão dourado de quando OUTRA pessoa do servidor pega um shiny é outro e não conta.
+  let shinyBase = null, ultimoCartao = null;
+  function shinysDaSessao() {
+    const b = document.querySelector('.pm-run .pm-stat.dex b');
+    if (!b) return null;
+    const m = b.textContent.match(/✦\s*(\d+)/);
+    return m ? Number(m[1]) : 0;
+  }
+  function olharCartoes() {
+    for (const c of document.querySelectorAll('.pm-fanfare.rare:not([data-phx]), .pm-fanfare.gold:not([data-phx])')) {
+      c.dataset.phx = '1';
+      const t = ((c.querySelector('.pm-fanfare-text strong') || {}).textContent || '').trim();
+      if (!/shiny/i.test(t)) continue;
+      const art = c.querySelector('.pm-fanfare-art, img.to');
+      ultimoCartao = { nome: t.replace(/^[^!]*!\s*/, '').trim(), img: art ? art.src : '', t: Date.now() };
+    }
+  }
+  // A aba "Sistema" do chat mostra os shinys do servidor todo ("00:24 Fulano capturou um Paras SHINY!"):
+  // só vale a linha em que o jogador é o nick desta conta. As linhas que já estavam lá ao abrir não avisam.
+  const RE_CHAT = [/^(.+?) capturou um[a]? (.+?) SHINY\b/i, /^(.+?) caught a SHINY (.+?)(?: with the .+)?!?$/i];
+  // "Um Paras SHINY apareceu pro Fulano!": o shiny que apareceu (visto) pra esse jogador. Aqui o nick vem no fim.
+  const RE_VISTO = [/^uma? (.+?) SHINY apareceu (?:pro|pra|para o|para a|para) (.+?)!?$/i, /^an? (?:wild )?SHINY (.+?) appeared (?:for|to) (.+?)!?$/i, /^an? (?:wild )?(.+?) SHINY appeared (?:for|to) (.+?)!?$/i];
+  let ultimoVisto = { nome: '', t: 0 };
+  function avisarVisto(nome) {
+    if (chave(nome) === chave(ultimoVisto.nome) && Date.now() - ultimoVisto.t < 10000) return;
+    ultimoVisto = { nome, t: Date.now() };
+    ipcRenderer.send('game:shinyVisto', { nome: String(nome).slice(0, 40), local: localAtual() });
+  }
+  let chatPronto = false, ultimoAviso = 0;
+  function linhasNovasDoChat() {
+    const log = document.querySelector('.chat-system-log');
+    if (!log) return [];
+    const novas = [];
+    for (const el of log.children) {
+      if (el.dataset.phx) continue;
+      el.dataset.phx = '1';
+      if (chatPronto) novas.push(el.textContent.replace(/\s+/g, ' ').trim().replace(/^\d{1,2}:\d{2}(:\d{2})?\s*/, ''));
+    }
+    chatPronto = true;
+    return novas;
+  }
+  const mesmoNick = (a, b) => chave(a) === chave(b);
+  function avisarShiny(dados) {
+    if (Date.now() - ultimoAviso < 30000) return; // o chat e o contador ✦ contam o mesmo shiny
+    ultimoAviso = Date.now();
+    ipcRenderer.send('game:shiny', { local: localAtual(), ...dados });
+  }
+  function vigiarShiny() {
+    olharCartoes();
+    const nick = lerTreinador(findChip()).nick;
+    for (const t of linhasNovasDoChat()) {
+      if (!nick) continue;
+      let achou = false;
+      for (const re of RE_CHAT) {
+        const m = t.match(re);
+        if (m) { achou = true; if (mesmoNick(m[1], nick)) avisarShiny({ qtd: 1, nome: m[2].trim(), img: '' }); break; }
+      }
+      if (achou) continue;
+      for (const re of RE_VISTO) {
+        const m = t.match(re);
+        if (m) { if (mesmoNick(m[2], nick)) avisarVisto(m[1].trim()); break; }
+      }
+    }
+    const n = shinysDaSessao();
+    if (n === null) return;
+    if (shinyBase === null || n < shinyBase) { shinyBase = n; return; } // primeira leitura ou sessão nova
+    if (n === shinyBase) return;
+    const qtd = n - shinyBase;
+    shinyBase = n;
+    const c = ultimoCartao && Date.now() - ultimoCartao.t < 15000 ? ultimoCartao : null;
+    ultimoCartao = null;
+    avisarShiny({ qtd, nome: c ? c.nome : '', img: c ? c.img : '' });
+  }
+
+  // ---------- 2b') Economia de energia: encaixe dos painéis ----------
+  // O PokeDeck liga a classe phx-eco (e o CSS game/eco.css). Aqui medimos os painéis (os tamanhos mudam de conta
+  // pra conta e com o tamanho do quadro) e escolhemos o arranjo que preenche melhor o quadro: a caçada em cima
+  // e, embaixo, Equipe e Esta Sessão lado a lado (quadro largo) ou uma embaixo da outra (quadro alto e estreito).
+  function encaixarEco() {
+    const html = document.documentElement;
+    if (!html.classList.contains('phx-eco')) return;
+    const caca = document.querySelector('.pm-now'), equipe = document.querySelector('.pm-team'), sessao = document.querySelector('.pm-run');
+    const cab = document.querySelector('.header-character');
+    if (cab && !cab.classList.contains('phx-eco-treinador')) cab.classList.add('phx-eco-treinador');
+    const W = innerWidth, H = innerHeight, GAP = 12, BORDA = 10, SELO = 18;
+    // tamanhos naturais (sem a escala): offsetWidth/offsetHeight não contam o transform
+    const tam = (el) => (el && el.offsetWidth ? { w: el.offsetWidth, h: el.offsetHeight } : { w: 0, h: 0 });
+    const c = tam(caca), e = tam(equipe), r = tam(sessao);
+    const topo = cab ? Math.round(cab.getBoundingClientRect().bottom + 8) : BORDA;
+    const livreW = W - 2 * BORDA, livreH = H - topo - BORDA - SELO;
+    const temC = c.h > 0, temE = e.h > 0, temR = r.h > 0;
+    const baixo = [temE && e, temR && r].filter(Boolean);
+    // arranjo lado a lado
+    const ladoW = Math.max(c.w, baixo.reduce((t, p) => t + p.w, 0) + GAP * Math.max(0, baixo.length - 1));
+    const ladoH = (temC ? c.h + GAP : 0) + Math.max(0, ...baixo.map((p) => p.h));
+    // arranjo em coluna
+    const colW = Math.max(c.w, ...baixo.map((p) => p.w), 1);
+    const colH = (temC ? c.h + GAP : 0) + baixo.reduce((t, p) => t + p.h, 0) + GAP * Math.max(0, baixo.length - 1);
+    const escala = (w, h) => Math.min(livreW / Math.max(w, 1), livreH / Math.max(h, 1));
+    const sLado = escala(ladoW, ladoH), sCol = escala(colW, colH);
+    const lado = sLado >= sCol;
+    // teto: o tamanho escolhido em Ajustes, na tela (a página pode estar com zoom, então dividimos por ele)
+    const zoom = (webFrame.getZoomFactor && webFrame.getZoomFactor()) || 1;
+    const teto = (Number(html.dataset.phxEcoMax) || 0.9) / zoom;
+    const s = Math.max(0.35, Math.min(teto, lado ? sLado : sCol));
+    const bw = (lado ? ladoW : colW) * s, bh = (lado ? ladoH : colH) * s;
+    const x0 = Math.round((W - bw) / 2), y0 = Math.round(topo + Math.max(0, (livreH - bh) / 2));
+    const px = (n) => Math.round(n) + 'px';
+    const vars = { '--eco-s': String(Math.round(s * 1000) / 1000), '--eco-st': String(Math.min(1, Math.max(0.6, s))) };
+    let y = y0;
+    if (temC) { vars['--eco-now-x'] = px((W - c.w * s) / 2); vars['--eco-now-y'] = px(y); y += (c.h + GAP) * s; }
+    if (lado) {
+      const larg = (baixo.reduce((t, p) => t + p.w, 0) + GAP * Math.max(0, baixo.length - 1)) * s;
+      let x = (W - larg) / 2;
+      if (temE) { vars['--eco-team-x'] = px(x); vars['--eco-team-y'] = px(y); x += (e.w + GAP) * s; }
+      if (temR) { vars['--eco-run-x'] = px(x); vars['--eco-run-y'] = px(y); }
+    } else {
+      if (temE) { vars['--eco-team-x'] = px((W - e.w * s) / 2); vars['--eco-team-y'] = px(y); y += (e.h + GAP) * s; }
+      if (temR) { vars['--eco-run-x'] = px((W - r.w * s) / 2); vars['--eco-run-y'] = px(y); }
+    }
+    for (const [k, v] of Object.entries(vars)) if (html.style.getPropertyValue(k) !== v) html.style.setProperty(k, v);
+  }
+
+  // ---------- 2c) Voltar pro jogo sozinho ----------
+  // Quando a conexão cai, o Pokehunt volta para a página inicial; para entrar de novo basta clicar em
+  // "Jogar grátis" (lá em cima) e depois em "Continuar". O PokeDeck faz esses dois cliques, e só eles:
+  // só fora do jogo, só numa conta que já jogou aqui, e nunca digita nada. Se aparecer a tela de login
+  // (o login venceu de verdade), ele avisa e para.
+  const textoDe = (el) => (el.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const botao = (...textos) => [...document.querySelectorAll('a, button, [role=button]')]
+    .find((el) => isVisible(el) && !el.disabled && textos.includes(textoDe(el)));
+  const jaJogou = () => { try { return Object.keys(localStorage).some((k) => k.startsWith('pokemu-liberados:')); } catch { return false; } };
+  let foraDesde = null, etapa = null, tentativas = 0, avisouLogin = false;
+  // Verificação do Cloudflare (a caixinha "confirme que você é humano" ou a página "Um momento..."). Enquanto ela está
+  // na tela, o PokeDeck não clica em nada nem esconde nada: avisa o app, que tira a 🔋 e o "sem animações" dessa conta
+  // e mostra um aviso. Quem resolve a verificação é você.
+  let desafioAntes = false;
+  // No jogo a caixinha fica num .pt-turnstile, e o iframe dela não aparece pro querySelector: o que dá pra ver é o campo
+  // escondido cf-turnstile-response, vazio até você passar. O .pt-turnstile com hidden (tela de login) não conta.
+  const caixinhaAberta = () => [...document.querySelectorAll('input[name="cf-turnstile-response"]')]
+    .some((i) => !i.value && i.parentElement && isVisible(i.parentElement));
+  function temDesafio() {
+    return caixinhaAberta() || !!document.querySelector('iframe[src*="challenges.cloudflare.com"], .cf-turnstile, #challenge-form, #challenge-stage, #cf-challenge-running')
+      || /^(just a moment|um momento|un momento)/i.test(document.title || '');
+  }
+  function vigiarDesafio() {
+    const agora = temDesafio();
+    if (agora !== desafioAntes) { desafioAntes = agora; ipcRenderer.send('game:desafio', agora); }
+  }
+  async function voltarProJogo() {
+    if (temDesafio()) return; // não mexe enquanto a verificação do Cloudflare está na tela
+    if (findChip()) { foraDesde = null; etapa = null; tentativas = 0; avisouLogin = false; return; } // no jogo
+    if (!jaJogou()) return;
+    const ops = await ipcRenderer.invoke('game:opcoes').catch(() => null);
+    if (!ops || !ops.reconectar) return;
+    if (foraDesde === null) { foraDesde = Date.now(); return; }
+    if (Date.now() - foraDesde < 8000) return; // dá um tempo para o próprio jogo se reconectar
+    if (etapa === null) {
+      if (tentativas >= 5) return; // 5 tentativas sem sucesso: deixa como está (o aviso de conta fora do jogo cuida)
+      const jogar = botao('jogar grátis', 'play free', 'jogar agora, é grátis', "play now, it's free");
+      if (!jogar) return;
+      tentativas++; etapa = { em: Date.now() };
+      jogar.click();
+      return;
+    }
+    // O "Continuar" é um cartão com o treinador: "CONTINUAR · TREINADOR <nick> · NÍVEL 3 · JOGAR".
+    // Só clica se o treinador do cartão é o desta conta (o nick que o jogo guardou aqui).
+    const nicks = (() => { try { return Object.keys(localStorage).filter((k) => k.startsWith('pokemu-liberados:')).map((k) => chave(k.slice(17))); } catch { return []; } })();
+    const continuar = [...document.querySelectorAll('.pt-continue, .pt-menu-item, a, button, [role=button]')]
+      .find((el) => isVisible(el) && !el.disabled && /^(continuar|continue)/.test(textoDe(el)) && (!nicks.length || nicks.some((n) => chave(el.textContent).includes(n))));
+    if (continuar) { continuar.click(); etapa = null; foraDesde = Date.now(); ipcRenderer.send('game:reconectou', { tentativa: tentativas }); return; }
+    const pedeLogin = document.querySelector('input[type=password]');
+    if (pedeLogin && !avisouLogin) { avisouLogin = true; tentativas = 5; ipcRenderer.send('game:precisaLogin'); }
+    if (Date.now() - etapa.em > 20000) etapa = null; // o "Continuar" não apareceu: tenta de novo depois
+  }
+
+  // ---------- 2d) Selvagem Tier S na caçada ----------
+  // O selo do Tier em cima da vida do selvagem é desenhado no mapa (canvas), então não dá pra ler pela tela.
+  // Ele vem pronto do servidor: cada pokémon do mapa chega pela conexão do jogo numa mensagem "creature-appear"
+  // (ou na lista de "creature-resync"), com kind "monster" e o campo pokeTier ("S", "A", "B", "C" ou "D").
+  // Este trecho roda no mundo da página, acha o serviço da conexão do jogo, só ESCUTA as
+  // mensagens que já chegam e avisa o app quando aparece um Tier S. Não manda nada pro jogo.
+  function tierGancho() {
+    const MARCA = Symbol.for('pokedeck.tier.gancho');
+    if (window[MARCA]) return;
+    window[MARCA] = true;
+    const vistos = new Set(), especiesVistas = new Set();
+    const ver = (c) => {
+      if (!c || c.kind !== 'monster' || c.figurante === true) return;
+      // Pra aba ⚔ Tipos: a espécie de cada selvagem que aparece (só o nome; os de treinador ficam de fora).
+      if (c.id != null && !especiesVistas.has(c.id) && !(c.owner || c.ownerId || c.trainerId || c.master)) {
+        especiesVistas.add(c.id);
+        if (especiesVistas.size > 2000) especiesVistas.delete(especiesVistas.values().next().value);
+        const sp = [c.species, c.speciesId, c.pokeSpecies, c.sp, c.pokeId].find((x) => typeof x === 'string') || '';
+        document.dispatchEvent(new CustomEvent('pokedeck:selvagem', { detail: JSON.stringify({ nome: String(c.name || ''), sp }) }));
+      }
+      if (c.pokeTier !== 'S' || vistos.has(c.id)) return;
+      vistos.add(c.id);
+      if (vistos.size > 500) vistos.delete(vistos.values().next().value);
+      document.dispatchEvent(new CustomEvent('pokedeck:tierS', { detail: JSON.stringify({ id: c.id, nome: String(c.name || ''), nivel: Number.isFinite(c.level) ? c.level : null, shiny: c.pokeShiny === true }) }));
+    };
+    const escutar = (o) => o.messages$.subscribe((m) => {
+      try {
+        if (!m) return;
+        if (m.type === 'hunt-analyzer-update' || m.type === 'hunt-analyzer-session') {
+          const ms = m.durationMs > 0 ? m.durationMs : (m.startedAt > 0 ? Date.now() - m.startedAt : 0);
+          if (Number.isFinite(m.rawExperience) && ms > 60000) document.dispatchEvent(new CustomEvent('pokedeck:analisador', { detail: JSON.stringify({ raw: m.rawExperience, ms }) }));
+          return;
+        }
+        if (m.type === 'creature-appear') ver(m.creature);
+        else if (m.type === 'creature-resync' && Array.isArray(m.creatures)) m.creatures.forEach(ver);
+      } catch {}
+    });
+    const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
+    (async () => {
+      for (let volta = 0; volta < 60; volta++) { // os arquivos do jogo podem ainda não ter carregado: tenta por ~10 min
+        const urls = [...new Set(performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(location.origin) && /\.js(\?|$)/.test(u)))];
+        let cls = null;
+        for (const u of urls) {
+          let txt = ''; try { txt = await (await fetch(u, { cache: 'force-cache' })).text(); } catch { continue; }
+          if (!(txt.includes('resolveServerUrl') && txt.includes('messages$'))) continue;
+          try {
+            const mod = await import(u);
+            for (const v of Object.values(mod)) if (typeof v === 'function' && v.prototype && typeof v.prototype.resolveServerUrl === 'function' && typeof v.prototype.send === 'function') cls = v;
+          } catch {}
+          if (cls) break;
+        }
+        if (cls) {
+          // A instância é pega na próxima mensagem que o jogo manda (o ping, a cada 5 s); o send original volta na hora.
+          const original = cls.prototype.send;
+          cls.prototype.send = function () { cls.prototype.send = original; escutar(this); return original.apply(this, arguments); };
+          return;
+        }
+        await dorme(10000);
+      }
+    })();
+  }
+  function vigiarTierS() {
+    document.addEventListener('pokedeck:tierS', (e) => {
+      let d; try { d = JSON.parse(e.detail); } catch { return; }
+      ipcRenderer.send('game:tierS', { nome: String(d.nome || '').slice(0, 40), nivel: d.nivel, shiny: !!d.shiny, local: localAtual() });
+    });
+    webFrame.executeJavaScript('(' + tierGancho.toString() + ')()').catch(() => {});
+  }
+
+  // ---------- 2e) Câmera mais longe ----------
+  // O jogo mostra sempre o mesmo pedaço do mapa e calcula o zoom da câmera (setViewZoom da cena do mapa) pra ele
+  // caber na janela. Aqui o setViewZoom da cena é embrulhado pra multiplicar esse zoom pelo fator escolhido em
+  // Ajustes (1 = normal, 0,5 = 100% mais longe). Só muda o desenho na tela; não manda nada pro jogo. Testado no jogo
+  // com 0,5: o mapa passa de ~19 x 13 pra ~38 x 26 quadradinhos, com chão e pokémon até a borda.
+  function cameraGancho() {
+    const MARCA = Symbol.for('pokedeck.camera.gancho');
+    if (window[MARCA]) return;
+    window[MARCA] = true;
+    let fator = 1, cls = null;
+    const cenas = new Set();
+    const aplicar = () => {
+      for (const c of cenas) { try { if (c.__pdBruto) c.setViewZoom(c.__pdBruto); } catch {} }
+      // Cena criada antes do embrulho: este evento do próprio jogo (botão de tamanho do mapa) só faz ele recalcular o
+      // zoom, que aí passa pelo embrulho. O 'resize' da janela não serve: o jogo não escuta.
+      window.dispatchEvent(new Event('pokehunt-mapa-celular'));
+    };
+    document.addEventListener('pokedeck:camera', (e) => {
+      const f = Number(e.detail);
+      if (!(f >= 0.49 && f <= 1)) return;
+      fator = f;
+      if (cls) aplicar();
+    });
+    const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
+    (async () => {
+      for (let volta = 0; volta < 60 && !cls; volta++) {
+        const urls = [...new Set(performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(location.origin) && /\.js(\?|$)/.test(u)))];
+        for (const u of urls) {
+          let txt = ''; try { txt = await (await fetch(u, { cache: 'force-cache' })).text(); } catch { continue; }
+          if (!txt.includes('setViewZoom(e){this.viewZoom=e')) continue;
+          try {
+            const mod = await import(u);
+            for (const v of Object.values(mod)) if (typeof v === 'function' && v.prototype && typeof v.prototype.setViewZoom === 'function') cls = v;
+          } catch {}
+          if (cls) break;
+        }
+        if (!cls) await dorme(10000);
+      }
+      if (!cls) return;
+      const original = cls.prototype.setViewZoom;
+      cls.prototype.setViewZoom = function (z) {
+        cenas.add(this);
+        this.__pdBruto = z; // o zoom que o jogo queria
+        return original.call(this, z * fator);
+      };
+      aplicar();
+    })();
+  }
+  async function iniciarCamera() {
+    webFrame.executeJavaScript('(' + cameraGancho.toString() + ')()').catch(() => {});
+    const mandar = (f) => setTimeout(() => document.dispatchEvent(new CustomEvent('pokedeck:camera', { detail: String(f) })), 200);
+    const ops = await ipcRenderer.invoke('game:opcoes').catch(() => null);
+    let atual = (ops && ops.camera) || 1;
+    if (atual !== 1) mandar(atual);
+    ipcRenderer.on('deck:camera', (_e, f) => { atual = Number(f) || 1; mandar(atual); });
+    // Rodinha do mouse em cima do mapa: para trás afasta, para frente aproxima, de 5 em 5% (até 100% mais longe).
+    // Só em cima do mapa (canvas): nas janelas do jogo a rodinha continua rolando a lista normalmente.
+    document.addEventListener('wheel', (e) => {
+      if (!(e.target instanceof HTMLCanvasElement) || e.ctrlKey || !e.deltaY) return;
+      e.preventDefault();
+      const pct = Math.round((1 / atual - 1) * 100 / 5) * 5;
+      const novo = Math.max(0, Math.min(100, pct + (e.deltaY > 0 ? 5 : -5)));
+      if (novo === pct) return;
+      atual = 1 / (1 + novo / 100);
+      document.dispatchEvent(new CustomEvent('pokedeck:camera', { detail: String(atual) }));
+      ipcRenderer.send('game:camera', atual);
+    }, { passive: false, capture: true });
+  }
+
+
+  // ---------- 2f) ⚔ Tipos ----------
+  // Embaixo do pokémon em campo: o tipo dele, contra quem ele é forte (o golpe do tipo dele dá 2x) e de quem ele
+  // apanha muito. E, da caçada atual, os selvagens que apareceram (pela conexão do jogo, só escutando) com ▲ quando
+  // o seu pokémon leva vantagem e ▼ quando é o contrário. A tabela e os tipos de cada espécie vêm do app.
+  const tp = { dados: null, porNome: new Map(), porId: new Map(), ligado: true, local: null, selvagens: new Map(), sig: '', box: null };
+  const tpNorm = (n) => chave(n).replace(/[^a-z0-9]/g, '');
+  function tpEspecie(nome, sp) {
+    if (sp && tp.porId.has(sp)) return tp.porId.get(sp);
+    const n = tpNorm(nome);
+    if (!n) return null;
+    if (tp.porNome.has(n)) return tp.porNome.get(n);
+    for (const [k, v] of tp.porNome) if (n.startsWith(k) && k.length >= 4) return v; // "Pikachu Lv 12", apelidos com sufixo
+    return null;
+  }
+  const tpMult = (atk, defs) => defs.reduce((m, d) => m * (tp.dados.tabela[atk][d] ?? 1), 1);
+  const tpInfo = (id) => tp.dados.tipos.find((t) => t.id === id);
+  function tpAnalise(meus) {
+    const ordem = tp.dados.tipos.map((t) => t.id);
+    const forte = ordem.filter((t) => meus.some((m) => tp.dados.tabela[m][t] === 2));
+    const apanha = ordem.map((t) => [t, tpMult(t, meus)]).filter(([, m]) => m >= 2).sort((a, b) => b[1] - a[1]);
+    return { forte, apanha };
+  }
+  function tpConfronto(meus, deles) {
+    const ataque = Math.max(...meus.map((m) => tpMult(m, deles)));
+    const defesa = Math.max(...deles.map((d) => tpMult(d, meus)));
+    if (ataque >= 2 && defesa < 2) return { s: 'up', txt: '▲', dica: `vantagem: você bate ${ataque}x e ele bate no máximo ${defesa}x` };
+    if (defesa >= 2 && ataque < 2) return { s: 'down', txt: '▼', dica: `desvantagem: ele bate ${defesa}x e você só ${ataque}x` };
+    if (ataque < 1 && defesa <= 1) return { s: 'down', txt: '▼', dica: `seu golpe do tipo só dá ${ataque}x nele` };
+    if (ataque >= 2 && defesa >= 2) return { s: 'eq', txt: '⇄', dica: `troca: os dois batem 2x ou mais` };
+    return { s: 'eq', txt: '●', dica: `neutro: você bate ${ataque}x e ele ${defesa}x` };
+  }
+  const tpPill = (id, extra = '') => { const t = tpInfo(id); return t ? `<span class="phx-tp" style="--c:${t.cor}" title="${t.nome}">${t.icone} ${t.nome}${extra}</span>` : ''; };
+  function tpSelvagens() {
+    return [...tp.selvagens.values()].sort((a, b) => b.n - a.n).slice(0, 12).map((x) => ({ nome: x.nome, n: x.n, dex: x.dex, tipos: x.tipos }));
+  }
+  // O jogo redesenha o painel da Equipe toda hora e leva junto o que estiver dentro. O bloco é um elemento só, que
+  // é posto de volta na hora (pelo MutationObserver, antes de a tela ser desenhada), e o conteúdo só é refeito
+  // quando muda o pokémon em campo ou aparece uma espécie nova. Assim ele não pisca.
+  // O próprio jogo já mostra "Contra" (em quem cada pokémon bate forte), então aqui fica só o que ele não mostra:
+  // o tipo, de quem o pokémon apanha e ▲/▼ nos selvagens da caçada.
+  function mostrarTipos() {
+    if (!tp.dados) return;
+    const local = localAtual();
+    if (local && local !== tp.local) { tp.local = local; tp.selvagens.clear(); }
+    const head = document.querySelector('.poke-field-head');
+    const poke = tp.ligado && head ? pokemonEmCampo() : null;
+    const esp = poke && tpEspecie(poke.nome);
+    if (!esp) {
+      // Sem pokémon em campo de verdade (ou desligado): tira. Se só o painel sumiu num redesenho, ele volta sozinho.
+      if (tp.box && (!tp.ligado || head)) { tp.box.remove(); tp.sig = ''; }
+      return;
+    }
+    if (!tp.box) { tp.box = document.createElement('div'); tp.box.className = 'phx-tipos'; }
+    const caca = tpSelvagens().map((x) => ({ ...x, c: tpConfronto(esp.tipos, x.tipos) })).filter((x) => x.c.s !== 'eq');
+    const sig = esp.id + '|' + caca.map((x) => x.nome + x.c.s).sort().join(',');
+    if (sig !== tp.sig) {
+      tp.sig = sig;
+      const { apanha } = tpAnalise(esp.tipos);
+      const up = caca.filter((x) => x.c.s === 'up'), down = caca.filter((x) => x.c.s === 'down');
+      const sv = (x) => `<span class="phx-t-s ${x.c.s}" title="${x.nome}: ${x.tipos.map((t) => tpInfo(t).nome).join('/')} · ${x.c.dica}">${x.c.txt} ${x.nome}</span>`;
+      tp.box.innerHTML = `
+        <div class="phx-t-l">${esp.tipos.map((t) => tpPill(t)).join('')}<span class="phx-t-r" title="Golpes desses tipos dão 2x (ou 4x) no seu pokémon">🛡</span>${apanha.map(([t, m]) => tpPill(t, m >= 4 ? ' 4x' : '')).join('')}</div>
+        ${caca.length ? `<div class="phx-t-l phx-t-caca" title="Selvagens desta caçada em que o seu pokémon leva vantagem (▲) ou desvantagem (▼)">${[...up, ...down].slice(0, 6).map(sv).join('')}${caca.length > 6 ? `<i>+${caca.length - 6}</i>` : ''}</div>` : ''}`;
+    }
+    if (tp.box.previousElementSibling !== head) head.insertAdjacentElement('afterend', tp.box);
+  }
+  async function iniciarTipos() {
+    tp.dados = await ipcRenderer.invoke('game:tipos').catch(() => null);
+    if (!tp.dados || !tp.dados.especies) { tp.dados = null; return; }
+    for (const [id, dex, nome, tipos] of tp.dados.especies) {
+      const e = { id, dex, nome, tipos };
+      tp.porId.set(id, e);
+      const k = tpNorm(nome);
+      if (!tp.porNome.has(k)) tp.porNome.set(k, e);
+    }
+    const ops = await ipcRenderer.invoke('game:opcoes').catch(() => null);
+    tp.ligado = !ops || ops.tipos !== false;
+    ipcRenderer.on('deck:tiposNoJogo', (_e, on) => { tp.ligado = !!on; tp.sig = ''; mostrarTipos(); });
+    document.addEventListener('pokedeck:selvagem', (e) => {
+      let d; try { d = JSON.parse(e.detail); } catch { return; }
+      const esp = tpEspecie(d.nome, d.sp);
+      if (!esp) return;
+      const x = tp.selvagens.get(esp.id) || { nome: esp.nome, dex: esp.dex, tipos: esp.tipos, n: 0 };
+      x.n++;
+      tp.selvagens.set(esp.id, x);
+      if (tp.selvagens.size > 40) tp.selvagens.delete([...tp.selvagens.entries()].sort((a, b) => a[1].n - b[1].n)[0][0]); // fica com as mais comuns
+    });
+    setInterval(() => { try { mostrarTipos(); } catch {} }, 2000); // o MutationObserver também chama
+  }
+
+  // ---------- 3) Leitura para o app ----------
+  function enviarLeitura() {
+    const chip = findChip(), tr = lerTreinador(chip), sessao = lerSessao(), poke = pokemonEmCampo(), local = localAtual();
+    ipcRenderer.send('game:leitura', {
+      logado: !!chip,
+      nick: tr.nick, nivel: tr.nivel, retrato: tr.retrato,
+      xpFaltam: eta.faltam, xphMedido: eta.medido ? Math.round(eta.medido) : null, xphPainel: sessao ? Math.round(sessao.xph) : null,
+      sessaoMin: sessao ? sessao.minutos : null, etaMs: eta.ms !== null ? Math.round(eta.ms) : null, etaAprox: eta.aprox,
+      eta: eta.ms !== null ? fmtDuration(eta.ms) : null, etaHora: eta.ms ? fmtClock(eta.ms) : null,
+      local, pokemon: poke, url: location.pathname, selvagens: tp.dados ? tpSelvagens() : [],
+    });
+  }
+
+  // ---------- Laços ----------
+  function iniciar() {
+    let agendado = false;
+    new MutationObserver(() => {
+      if (!carregado || agendado) return;
+      agendado = true;
+      queueMicrotask(() => { agendado = false; mostrarNaSessao(); mostrarNosCartoes(); try { mostrarExtras(); } catch {} try { mostrarTipos(); } catch {} });
+    }).observe(document.documentElement, { childList: true, subtree: true });
+    setInterval(() => { try { tickEta(); } catch {} }, 1000);
+    setInterval(() => { try { vigiarShiny(); } catch {} }, 1000);
+    setInterval(() => { try { mostrarExtras(); } catch {} }, 2000);
+    setInterval(() => { try { vigiarDesafio(); } catch {} }, 1000);
+    setInterval(() => { voltarProJogo().catch(() => {}); }, 2000);
+    setInterval(() => { if (!carregado) return; try { registrar(); mostrarNosCartoes(); mostrarNaSessao(); } catch {} }, 2000);
+    setInterval(() => { try { enviarLeitura(); } catch {} }, 5000);
+    setInterval(() => { try { encaixarEco(); } catch {} }, 1000);
+    setTimeout(() => { try { enviarLeitura(); } catch {} }, 1500);
+    setTimeout(() => { try { vigiarTierS(); } catch {} }, 3000);
+    setTimeout(() => { iniciarCamera().catch(() => {}); }, 3000);
+    setTimeout(() => { iniciarTipos().catch(() => {}); }, 2000);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar, { once: true });
+  else iniciar();
+})();
