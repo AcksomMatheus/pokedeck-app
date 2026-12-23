@@ -111,7 +111,8 @@ function criarCapturas({ pasta, nomeDaEspecie, account, anotarErro }) {
       linhas: r.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA).map((x) => ({ t: x.t, sp: x.sp, nome: nomeDaEspecie(x.sp), nivel: x.lv ?? null, iv: x.iv || null, soma: somaIv(x.iv), tier: x.tr || '', shiny: !!x.sh, local: x.lo || '', conta: nomeConta(x) })),
     };
   }
-  async function contar(serve, desde) { return (await todas(desde)).filter((x) => x.t >= desde && serve(x)).length; }
+  async function contar(serve, desde) { return (await listar(serve, desde)).length; }
+  async function listar(serve, desde) { return (await todas(desde)).filter((x) => x.t >= desde && serve(x)); }
 
   // Troca o arquivo por outro com as linhas mudadas (por um .tmp, pra não corromper).
   function reescrever(f, muda) {
@@ -136,6 +137,6 @@ function criarCapturas({ pasta, nomeDaEspecie, account, anotarErro }) {
     const novo = `x${Date.now()}`;
     for (const f of arquivos()) reescrever(f, (x) => (x.c === id ? { ...x, c: novo, n: nome } : x));
   }
-  return { guardar, salvar, buscar, contar, podar, contaSaiu };
+  return { guardar, salvar, buscar, contar, listar, podar, contaSaiu };
 }
 module.exports = { criarCapturas, TIERS };

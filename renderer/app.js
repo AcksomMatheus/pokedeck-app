@@ -108,7 +108,7 @@ window.addEventListener('resize', syncView);
 
 // ---------- Estado ----------
 async function refresh(s) { state = s || (await window.deck.invoke('deck:state')); render(); }
-window.deck.on('deck:state', (s) => refresh(s));
+window.deck.on('deck:state', (s) => { refresh(s); if (typeof desenharGuiaCelular === 'function') desenharGuiaCelular(); });
 window.deck.on('deck:irPara', (p) => { if (page !== p) irPara(p); });
 $('#nav-mini').addEventListener('click', () => act('deck:settings', { mini: { ativo: !state.mini.ativo } }));
 window.deck.on('deck:leitura', ({ id, leitura }) => {
@@ -526,6 +526,14 @@ window.deck.invoke('deck:update').then((u) => { upd = u; renderUpd(); });
 const OPCOES_TIER = [['', 'Desligado'], ['S', 'Só Tier S'], ['A', 'Tier A ou melhor'], ['B', 'Tier B ou melhor'], ['C', 'Tier C ou melhor']];
 const MINI_NUMEROS = [['nivel', 'Nível'], ['local', 'Local'], ['xph', 'XP/h'], ['eta', 'Próximo nível'], ['shinys', 'Shinys de hoje']];
 const chips = (nome, itens) => `<div class="chips">${itens.map(([v, t, on]) => `<label class="chip"><input type="checkbox" data-${nome}="${esc(v)}"${on ? ' checked' : ''}><span>${esc(t)}</span></label>`).join('')}</div>`;
+function textoCelular() {
+  const c = state.celular;
+  if (!c.ativo) return 'Desligado.';
+  if (!c.temSenha) return 'Falta a senha: o painel só abre depois que você escolher uma.';
+  if (c.erro) return c.erro;
+  if (c.estado !== 'ligado') return 'Abrindo...';
+  return `Ligado em http://${c.enderecos[0] || '<IP deste PC>'}:${c.porta}. ${c.soEmCasa ? 'Só abre no Wi-Fi de casa.' : 'De fora de casa, só pelo endereço https do servidor que repassa pra esta porta.'} Não libere essa porta no roteador.`;
+}
 function renderAjustes() {
   const sw = (id, on, t, d) => `<div class="item"><div class="grow"><b>${t}</b><small>${d}</small></div><label class="switch"><input type="checkbox" id="${id}"${on ? ' checked' : ''}><span></span></label></div>`;
   const sel = (id, atual, opcoes, t, d) => `<div class="item"><div class="grow"><b>${t}</b><small>${d}</small></div><select id="${id}">${opcoes.map(([v, txt]) => `<option value="${v}"${String(atual) === String(v) ? ' selected' : ''}>${txt}</option>`).join('')}</select></div>`;
@@ -549,6 +557,13 @@ function renderAjustes() {
     `<div class="item"><div class="grow"><b>Contas no mini painel</b><small>Conta nova já entra marcada.</small></div>${chips('mini-conta', state.accounts.map((a) => [a.id, a.name, !state.mini.contasFora.includes(a.id)]))}</div>`,
     `<div class="item"><div class="grow"><b>O que mostrar</b><small>De cada conta, além do nome.</small></div>${chips('mini-num', MINI_NUMEROS.map(([k, t]) => [k, t, state.mini.mostrar[k]]))}</div>`,
     `<div class="item"><div class="grow"><b>Voltar pro canto da tela</b><small>Se você perdeu o mini painel de vista, ele volta pro canto de baixo, à direita.</small></div><button class="btn ghost sm" id="aj-mini-canto">Voltar</button></div>`,
+    '<h2 class="sec">Celular</h2>',
+    sw('aj-cel', state.celular.ativo, '📱 Painel no celular', `Uma página com o XP/h, as capturas${state.celular.comAvisos ? ', os avisos' : ''} e o resumo do dia das suas contas, que vira app no celular. O PokeDeck precisa estar aberto.`),
+    `<div class="item"><div class="grow"><b>Passo a passo</b><small>Senha, Windows, QR code e o ícone na tela do celular. Leva uns 3 minutos.</small></div><button class="btn sm" id="aj-cel-guia">${state.celular.temSenha ? 'Abrir' : 'Começar'}</button></div>`,
+    `<div class="item"><div class="grow"><b>Porta</b><small>${esc(textoCelular())}</small></div><input type="number" id="aj-cel-porta" min="1024" max="65535" style="width:96px" value="${state.celular.porta}"></div>`,
+    `<div class="item"><div class="grow"><b>Senha do painel</b><small id="aj-cel-senha-txt">${state.celular.temSenha ? 'Já tem uma senha. Trocar desconecta todos os aparelhos.' : 'Escolha de 6 a 64 letras ou números. O celular pede uma vez só.'}</small></div><form id="aj-cel-senha" class="row"><input type="password" autocomplete="new-password" minlength="6" maxlength="64" style="width:140px" placeholder="${state.celular.temSenha ? 'Senha nova' : 'Senha'}"><button class="btn ghost sm">Salvar</button></form></div>`,
+    sw('aj-cel-trocar', state.celular.trocar, 'Trocar de caçada pelo celular', 'Um toque no celular vira um clique seu na lista de caçadas do jogo, sempre com confirmação. O PokeDeck nunca troca sozinho.'),
+    state.celular.comAvisos ? `<div class="item"><div class="grow"><b>Avisos no celular: ${state.celular.aparelhos === 1 ? '1 aparelho' : state.celular.aparelhos + ' aparelhos'}</b><small>Shiny, tier raro e conta que saiu do jogo, com as mesmas escolhas dos avisos do Windows. Liga no próprio celular, no fim da tela Agora.</small></div></div>` : '',
     '<h2 class="sec">Vigia</h2>',
     sel('aj-semxp', state.vigia.semXpMin, [[0, 'Desligado'], [5, '5 min'], [10, '10 min'], [15, '15 min'], [20, '20 min'], [30, '30 min'], [60, '1 hora']], 'Avisar conta caçando sem ganhar XP', 'Quando a conta está logada num local de caçada, mas o XP não sobe há esse tempo.'),
     sw('aj-recon', state.vigia.reconectar, 'Voltar pro jogo sozinho quando a conexão cair', 'O jogo cai para a página inicial; o PokeDeck clica em "Jogar grátis" e depois em "Continuar". Ele nunca digita senha: se o login vencer, só avisa.'),
@@ -583,6 +598,24 @@ function renderAjustes() {
   on('#aj-tipos', (v) => act('deck:settings', { tiposNoJogo: v }));
   const miniMudar = (m) => act('deck:settings', { mini: m });
   on('#aj-mini', (v) => miniMudar({ ativo: v }));
+  // Ligar sem senha ainda não abre nada: o passo a passo pede a senha.
+  on('#aj-cel', async (v) => { await act('deck:settings', { celular: { ativo: v } }); if (v && !state.celular.temSenha) abrirGuiaCelular(); });
+  $('#aj-cel-guia').addEventListener('click', () => abrirGuiaCelular());
+  $('#aj-cel-porta').addEventListener('change', (e) => {
+    const p = Number(e.target.value);
+    e.target.blur();
+    if (Number.isInteger(p) && p >= 1024 && p <= 65535) act('deck:settings', { celular: { porta: p } });
+    else { toast('Escolha uma porta entre 1024 e 65535.'); renderAjustes(); }
+  });
+  on('#aj-cel-trocar', (v) => act('deck:settings', { celular: { trocar: v } }));
+  $('#aj-cel-senha').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const campo = e.target.querySelector('input'), senha = campo.value;
+    if (senha.trim().length < 6) { toast('A senha precisa ter pelo menos 6 letras ou números.'); return; }
+    campo.value = ''; campo.blur();
+    await act('deck:settings', { celular: { senha } });
+    toast('Senha do painel salva.');
+  });
   $('#aj-mini-tam').addEventListener('change', (e) => miniMudar({ tamanho: e.target.value }));
   let transpTimer = null;
   $('#aj-mini-transp').addEventListener('input', (e) => {
@@ -635,7 +668,7 @@ function render() {
   if (page === 'tipos' && typeof renderTipos === 'function') renderTipos();
   if (page === 'album' && typeof renderAlbum === 'function') renderAlbum();
   if (page === 'extensoes' && typeof renderExtensoes === 'function') renderExtensoes();
-  if (page === 'ajustes' && !document.activeElement?.matches('#ajustes select, #ajustes input[type=range]')) renderAjustes();
+  if (page === 'ajustes' && !document.activeElement?.matches('#ajustes select, #ajustes input[type=range], #ajustes input[type=number], #ajustes input[type=password]')) renderAjustes();
 }
 // Leituras chegam a cada 5 s: redesenha só o que mostra números (sem mexer em campo sendo editado).
 function renderVivo() {

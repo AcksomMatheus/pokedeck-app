@@ -562,6 +562,91 @@ const { ipcRenderer, webFrame } = require('electron');
     if (Date.now() - etapa.em > 20000) etapa = null; // o "Continuar" não apareceu: tenta de novo depois
   }
 
+  // ---------- 2c') Trocar de caçada, quando você confirma no celular ----------
+  // Faz o que você faria no PC: abre a lista de caçadas do jogo e clica no botão do local. Valem as travas da própria
+  // tela (insígnia, fechada, já está nela). Se o jogo perguntar alguma coisa depois do clique, quem responde é você.
+  // A janela pode estar escondida pela 🔋, então aqui vale o atributo hidden, e não o que aparece na tela.
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function ate(f, ms) { const fim = Date.now() + ms; for (;;) { const r = f(); if (r) return r; if (Date.now() > fim) return null; await espera(100); } }
+  const listaAberta = () => [...document.querySelectorAll('.poke-hunts')].find((el) => !el.closest('[hidden]')) || null;
+  const cartoesDe = (lista) => [...lista.querySelectorAll('.ph-card[data-id]:not(.city)')];
+  const regioesDe = (lista) => [...lista.querySelectorAll('.ph-side button[data-map]')];
+  const marcado = (b) => b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-selected') === 'true' || b.matches('.on, .active, .sel');
+  const limpo = (el) => ((el && el.textContent) || '').replace(/\s+/g, ' ').trim();
+  let mexendo = false;
+  // Abre a lista na região pedida, faz o serviço e deixa a tela como estava.
+  async function comLista(mapa, servico) {
+    if (mexendo) return { ok: false, erro: 'O PokeDeck ainda está mexendo na lista dessa conta. Tente de novo.' };
+    if (temDesafio()) return { ok: false, erro: 'Essa conta está pedindo a verificação do Cloudflare no PC.' };
+    if (!findChip()) return { ok: false, erro: 'Essa conta está fora do jogo.' };
+    mexendo = true;
+    const jaAberta = !!listaAberta();
+    let volta = null, vista = null;
+    try {
+      if (!jaAberta) { const b = document.querySelector('#nav-start-hunt'); if (b) b.click(); }
+      let lista = await ate(listaAberta, 4000);
+      if (!lista) return { ok: false, erro: 'Não consegui abrir a lista de caçadas do jogo.' };
+      const grade = lista.querySelector('[data-view="grid"]');
+      if (grade && !marcado(grade)) { vista = [...lista.querySelectorAll('[data-view]')].find(marcado) || null; grade.click(); }
+      await ate(() => cartoesDe(lista).length, 3000);
+      const antes = regioesDe(lista).find(marcado), alvo = mapa && regioesDe(lista).find((b) => b.dataset.map === mapa);
+      if (mapa && !alvo) return { ok: false, erro: 'Essa região não está mais na lista do jogo.' };
+      if (alvo && alvo !== antes) { volta = antes ? antes.dataset.map : null; alvo.click(); await espera(500); await ate(() => cartoesDe(lista).length, 3000); }
+      return await servico(lista);
+    } catch (e) { return { ok: false, erro: 'O jogo mudou a tela de caçadas. O PokeDeck precisa de uma atualização.' }; }
+    finally {
+      const lista = listaAberta();
+      if (lista) {
+        const b = volta && regioesDe(lista).find((x) => x.dataset.map === volta);
+        if (b) b.click();
+        if (vista && vista.isConnected) vista.click();
+        const x = !jaAberta && lista.closest('.poke-window') && lista.closest('.poke-window').querySelector('.poke-close');
+        if (x) x.click();
+      }
+      mexendo = false;
+    }
+  }
+  // O que o cartão mostra dos pokémon do local: a espécie de cada um que você já viu lá (vem no nome do ícone), quantos
+  // ainda são "?", o risco pro time e os selos de vantagem e desvantagem do pokémon em campo.
+  const lerSelvagens = (c) => ({
+    especies: [...c.querySelectorAll('.ph-mon img.icon')].slice(0, 30).map((i) => decodeURIComponent((i.src.match(/([^/]+)\.png/) || [])[1] || '')).filter(Boolean),
+    ocultos: c.querySelectorAll('.ph-mon.unk').length,
+    risco: ((c.querySelector('.ph-risco-v') || {}).className || '').match(/\br-(low|high|deadly)\b/)?.[1] || '',
+    bom: !!c.querySelector('.ph-selo.bom'), mau: !!c.querySelector('.ph-selo.mau'),
+  });
+  const lerRotas = (mapa) => comLista(mapa, (lista) => {
+    const regioes = regioesDe(lista), sel = regioes.find(marcado);
+    return {
+      ok: true, mapa: mapa || (sel ? sel.dataset.map : ''), regioes: regioes.map((b) => ({ id: b.dataset.map, nome: limpo(b).slice(0, 40) || b.dataset.map })),
+      rotas: cartoesDe(lista).slice(0, 200).map((c) => { const go = c.querySelector('.ph-go'); return { id: c.dataset.id, nome: limpo(c.querySelector('.ph-pick strong')).slice(0, 80), nivel: limpo(c.querySelector('.ph-lv')).slice(0, 30), aqui: c.classList.contains('here'), pode: !!go && !go.disabled, texto: limpo(go).slice(0, 40), falta: limpo(c.querySelector('.ph-warn.bad')).slice(0, 80), ...lerSelvagens(c) }; }),
+    };
+  });
+  let trocando = false; // até o jogo mostrar o local novo: um toque duplo no celular não vira duas trocas
+  async function trocarRota(pedido) {
+    if (trocando) return { ok: false, erro: 'Essa conta já está mudando de rota.' };
+    trocando = true;
+    try { return await fazerTroca(pedido); } finally { trocando = false; }
+  }
+  async function fazerTroca({ mapa, local }) {
+    const r = await comLista(mapa, (lista) => {
+      const c = cartoesDe(lista).find((x) => x.dataset.id === local), go = c && c.querySelector('.ph-go');
+      if (!go) return { ok: false, erro: 'Esse local não está mais na lista do jogo.' };
+      if (c.classList.contains('here')) return { ok: false, erro: 'Você já está nesse local.' };
+      if (go.disabled) return { ok: false, erro: limpo(c.querySelector('.ph-warn.bad')) || limpo(go) || 'O jogo não deixa ir pra esse local agora.' };
+      const nome = limpo(c.querySelector('.ph-pick strong'));
+      go.click();
+      return { ok: true, nome };
+    });
+    if (!r.ok) return r;
+    // O clique não é a troca: só vale quando o jogo mostra o local novo.
+    const chegou = await ate(() => chave(localAtual()) === chave(r.nome), 15000);
+    return chegou ? { ok: true, nome: r.nome } : { ok: false, erro: `Cliquei em ${r.nome}, mas o jogo ainda não mudou de local. Ele pode estar a caminho ou pedindo uma confirmação na tela do PC.` };
+  }
+  ipcRenderer.on('deck:pedido', async (_e, n, qual, arg) => {
+    const f = { rotas: lerRotas, trocar: trocarRota }[qual];
+    ipcRenderer.send('game:resposta', n, f ? await f(arg) : null);
+  });
+
   // ---------- 2d) Tier dos selvagens e das capturas ----------
   // O selo do Tier em cima da vida do selvagem é desenhado no mapa (canvas), então não dá pra ler pela tela.
   // Ele vem pronto do servidor: cada pokémon do mapa chega pela conexão do jogo numa mensagem "creature-appear"

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>PokeDeck</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PokeDeck">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0c12">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="/app.webmanifest">
+<link rel="apple-touch-icon" href="/icone.png">
+<link rel="icon" href="/icone.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="abrindo" role="status" aria-label="Abrindo o PokeDeck"><i class="bola"></i></div>
+<form id="entrar" hidden>
+  <img src="/icone.png" alt="" width="88" height="88">
+  <h1>PokeDeck</h1>
+  <p>Digite a senha do painel.</p>
+  <input id="senha" type="password" aria-label="Senha do painel" autocomplete="current-password" maxlength="64" placeholder="Senha">
+  <p id="entrar-erro" role="alert"></p>
+  <button class="btn">Entrar</button>
+  <p id="instalar">Pra virar app no iPhone: no Safari, toque em Compartilhar e depois em Adicionar à Tela de Início. Faça isso antes de entrar.</p>
+</form>
+<div id="app" hidden>
+  <header><h1 id="titulo">Agora</h1><span id="vivo" role="status"></span></header>
+  <main>
+    <section id="p-agora"><button id="dia" aria-haspopup="dialog"><span class="dia-t"><small>XP de hoje</small><b id="dia-xp"></b></span><span id="dia-n"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg><span id="desfile" aria-hidden="true"></span></button><div id="contas"></div><div id="metas"></div><div id="avisos" hidden><h2>Avisos neste celular</h2><p id="avisos-txt"></p><button class="btn fraco" id="avisos-btn"></button></div></section>
+    <section id="p-cacadas" hidden></section>
+    <section id="p-capturas" hidden>
+      <div class="filtros">
+        <select id="c-conta" aria-label="Conta"></select>
+        <select id="c-dias" aria-label="Período"><option value="1">Hoje</option><option value="7">7 dias</option><option value="30">30 dias</option><option value="0">Tudo</option></select>
+        <select id="c-tier" aria-label="Tier"><option value="">Todos os tiers</option><option value="C">C ou melhor</option><option value="B">B ou melhor</option><option value="A">A ou melhor</option><option value="S">Só S</option></select>
+        <label class="marca"><input type="checkbox" id="c-shiny"><span>✦ Shiny</span></label>
+      </div>
+      <div id="c-resumo"></div><div id="c-lista"></div>
+      <button class="btn fraco" id="c-mais" hidden>Mostrar mais</button>
+    </section>
+  </main>
+  <nav>
+    <button data-p="agora"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Agora</button>
+    <button data-p="cacadas"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.500C5 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.500"/></svg>Caçadas</button>
+    <button data-p="capturas"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h6m6 0h6"/><circle cx="12" cy="12" r="3"/></svg>Capturas</button>
+  </nav>
+</div>
+<dialog id="rotas" aria-labelledby="r-titulo">
+  <div class="r-topo"><h2 id="r-titulo">Trocar de rota</h2><button class="fechar" id="r-fechar">Fechar</button></div>
+  <p id="r-msg" role="status"></p>
+  <select id="r-mapa" aria-label="Região" hidden></select>
+  <div id="r-tipos" role="group" aria-label="Filtrar por tipo" hidden></div>
+  <input id="r-busca" type="search" aria-label="Buscar rota, tipo ou pokémon" placeholder="Buscar rota, tipo ou pokémon" hidden>
+  <div id="r-lista"></div>
+  <div id="r-andando" hidden></div>
+  <div id="r-termos" hidden><h3>Antes da primeira troca</h3><p>Quando você confirma, o PokeDeck clica por você na lista de caçadas do jogo, uma vez só.</p><p>O Pokehunt pode ter regras sobre programas que clicam no lugar do jogador. Leia os termos do jogo antes: usar a troca é por sua conta.</p><button class="btn" id="r-entendi">Entendi, ver as rotas</button><button class="btn fraco" id="r-agoranao">Agora não</button></div>
+  <div id="r-confirmar" hidden><div id="r-cena"></div><p id="r-pergunta"></p><div id="r-detalhe"></div><button class="btn" id="r-sim">Mudar de rota</button><button class="btn fraco" id="r-nao">Cancelar</button></div>
+</dialog>
+<dialog id="resumo" aria-labelledby="d-titulo">
+  <div class="r-topo"><h2 id="d-titulo">Resumo do dia</h2><button class="fechar" id="d-fechar">Fechar</button></div>
+  <div id="d-dias"><button id="d-antes" aria-label="Dia anterior"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><b id="d-dia"></b><button id="d-depois" aria-label="Dia seguinte"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
+  <div id="d-corpo"></div>
+  <label id="d-aviso">Aviso com o resumo<select id="d-hora"><option value="-1">Desligado</option></select></label>
+</dialog>
+<script src="/app.js"></script>
+</body>
+</html>

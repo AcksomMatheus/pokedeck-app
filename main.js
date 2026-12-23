@@ -16,6 +16,7 @@ const foto = require('./foto');
 const { criarCapturas } = require('./capturas');
 const { criarMetas } = require('./metas');
 const { criarMini, arrumar: arrumarMini } = require('./mini');
+const { criarCelular, arrumar: arrumarCelular, conselho } = require('./celular');
 
 // Jogo rodando mesmo com a janela minimizada ou escondida na bandeja.
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
@@ -90,6 +91,7 @@ const DEFAULT_CONFIG = {
   atalhos: true,          // Ctrl+1 a Ctrl+4 trocam de conta
   camera: 1,              // câmera do mapa: 1 = normal, 0.5 = 100% mais longe (todas as contas)
   mini: null,             // 🗔 mini painel flutuante (o padrão fica em mini.js)
+  celular: null,          // 📱 painel no celular (o padrão fica em celular.js)
   janela: null,
 };
 let config;
@@ -243,6 +245,7 @@ let win = null, tray = null, quitting = false;
 let capturas = null, metas = null; // histórico de capturas (capturas.js) e metas (metas.js)
 let album = null;     // 📸 álbum de raros (album.js)
 let mini = null; // 🗔 mini painel flutuante (mini.js)
+let celular = null; // 📱 painel no celular (celular.js)
 let extensoes = null; // 🧩 extensões do Chrome de cada conta (extensoes.js)
 const views = new Map();     // id -> WebContentsView
 const leituras = new Map();  // id -> última leitura da conta
@@ -260,7 +263,7 @@ function snapshot() {
     accounts: config.accounts.map((a) => ({ ...a, solta: soltas.has(a.id), leitura: leituras.get(a.id) || null, logadoDesde: logadoDesde.get(a.id) || null, memMb: memoria.get(a.id) || null, shinys: shinysDaConta(a.id), carregando: recarregando.has(a.id), limpando: limpandoAgora === a.id ? 'agora' : filaLimpar.some((f) => f.id === a.id) ? 'fila' : null })),
     selected: config.selected, max: MAX_ACCOUNTS, principal: config.principal,
     bandeja: config.bandeja, iniciarComPC: config.iniciarComPC, avisos: config.avisos,
-    grade: config.grade, zoomGrade: config.zoomGrade, gradeModo: config.gradeModo, destaque: destaqueId(), vigia: config.vigia, economia: config.economia, camera: config.camera || 1, album: config.album, tiposNoJogo: config.tiposNoJogo !== false, atalhos: config.atalhos !== false, metas: metas ? metas.snapshot() : [], extensoes: extensoes ? extensoes.snapshot() : null, mini: mini ? mini.snapshot() : arrumarMini(config.mini),
+    grade: config.grade, zoomGrade: config.zoomGrade, gradeModo: config.gradeModo, destaque: destaqueId(), vigia: config.vigia, economia: config.economia, camera: config.camera || 1, album: config.album, tiposNoJogo: config.tiposNoJogo !== false, atalhos: config.atalhos !== false, metas: metas ? metas.snapshot() : [], extensoes: extensoes ? extensoes.snapshot() : null, mini: mini ? mini.snapshot() : arrumarMini(config.mini), celular: celular ? celular.snapshot() : null,
     versao: app.getVersion(),
   };
 }
@@ -355,8 +358,97 @@ function contasDoMini() {
     return { id: a.id, nome: a.name, cor, aviso, img: poke.img || (l && l.retrato) || '', nivel: (l && l.nivel) || null, local: (l && l.local) || '', xph: (l && (l.xphMedido || l.xphPainel)) || null, eta: (l && l.eta) || null, etaAprox: !!(l && l.etaAprox), shinys: shinysDaConta(a.id).hojePegos };
   });
 }
+// O que o 📱 painel do celular mostra: os números do mini painel, o dia de cada conta e se vale trocar de caçada.
+let capturasHoje = { em: 0, dia: '', n: {}, especies: [] };
+async function contarCapturasHoje() {
+  const dia = diaDe(Date.now());
+  if (capturasHoje.dia === dia && Date.now() - capturasHoje.em < 20000) return capturasHoje;
+  const n = {}, sp = {};
+  for (const x of await capturas.listar((c) => account(c.c), new Date().setHours(0, 0, 0, 0))) { n[x.c] = (n[x.c] || 0) + 1; sp[x.sp] = (sp[x.sp] || 0) + 1; }
+  capturasHoje = { em: Date.now(), dia, n, especies: Object.keys(sp).sort((a, b) => sp[b] - sp[a]).slice(0, 8) };
+  return capturasHoje;
+}
+// A espécie do pokémon em campo, pra página usar a figura animada do jogo. Com skin não: a figura animada é da normal.
+function especieDaImagem(poke) {
+  const img = (poke && poke.img) || '';
+  if (/\/skins\//.test(img)) return null;
+  const m = /\/(?:front|battle)\/(?:shiny\/)?([a-z0-9_]+?)(?:-back)?\.(?:png|gif)/.exec(img);
+  if (m) return m[1];
+  const nome = String((poke && poke.nome) || '').toLowerCase(), e = tipos.dados().especies.find((x) => x[2].toLowerCase() === nome);
+  return e ? e[0] : null;
+}
+async function painelDoCelular() {
+  const { n: pegos, especies } = await contarCapturasHoje(), dia = diario.dias[diaDe(Date.now())] || {};
+  const porDex = new Map(tipos.dados().especies.map((e) => [e[1], e[0]]));
+  return {
+    especies,
+    contas: contasDoMini().map((a) => {
+      const l = leituras.get(a.id) || {}, e = dia[a.id] || {}, poke = l.pokemon || null;
+      return { ...a, xpPct: l.xpPct ?? null, hoje: { capturas: pegos[a.id] || 0, xp: e.xp || 0, ms: e.ms || 0 },
+        poke: poke && { nome: poke.nome, nivel: poke.nivel || '', shiny: !!poke.shiny, sp: especieDaImagem(poke) },
+        selvagens: (l.selvagens || []).slice(0, 6).map((s) => ({ sp: porDex.get(s.dex), tipos: s.tipos })).filter((s) => s.sp),
+        conselho: conselho({ logado: !!l.logado && !a.aviso, local: a.local, xph: a.xph, medido: !!l.xphMedido, chave: chaveLocal(a.local), recordes: recordesDa(a.id) }) };
+    }),
+    metas: metas.snapshot().map((m) => ({ descricao: m.descricao, pct: m.pct, cumprida: !!m.cumprida, conta: (account(m.conta) || {}).name || '' })),
+  };
+}
+// O resumo de um dia ("2026-12-22"), só com as contas que ainda estão no PokeDeck.
+async function resumoDoCelular(dia) {
+  const dias = Object.keys(diario.dias).sort(), hoje = diaDe(Date.now());
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || dia > hoje) dia = hoje;
+  const inicio = new Date(`${dia}T00:00:00`).getTime();
+  const pegos = Number.isFinite(inicio) ? await capturas.listar((x) => account(x.c) && diaDe(x.t) === dia, inicio) : [];
+  const doDia = (d) => config.accounts.map((a) => [a, (diario.dias[d] || {})[a.id]]);
+  const contas = doDia(dia).map(([a, e = {}]) => {
+    const minhas = pegos.filter((x) => x.c === a.id), local = Object.entries(e.locais || {}).sort((x, y) => y[1] - x[1])[0], l = leituras.get(a.id) || {};
+    return { id: a.id, nome: a.name, sp: especieDaImagem(l.pokemon), xp: e.xp || 0, ms: e.ms || 0, niveis: e.niveis || 0, shinys: Math.max(e.shinys || 0, minhas.filter((x) => x.sh).length), quedas: e.quedas || 0, capturas: minhas.length, local: local ? local[0] : '' };
+  });
+  const soma = (k) => contas.reduce((s, c) => s + c[k], 0), nota = (x) => (x.sh ? 10 : 0) + 'DCBAS'.indexOf(x.tr || 'D') + (x.iv ? x.iv.reduce((s, v) => s + v, 0) / 200 : 0);
+  const melhor = pegos.reduce((m, x) => (!m || nota(x) > nota(m) ? x : m), null);
+  const antes = [...dias].reverse().find((d) => d < dia), depois = dias.find((d) => d > dia && d <= hoje);
+  const xpAntes = antes ? doDia(antes).reduce((s, [, e]) => s + ((e && e.xp) || 0), 0) : 0;
+  return {
+    dia, hoje: dia === hoje, antes: antes || null, depois: depois || (dia < hoje ? hoje : null), xpAntes, contas,
+    total: { xp: soma('xp'), ms: soma('ms'), niveis: soma('niveis'), shinys: soma('shinys'), quedas: soma('quedas'), capturas: soma('capturas') },
+    melhor: melhor && { sp: melhor.sp, nome: nomeDaEspecie(melhor.sp), nivel: melhor.lv || null, tier: melhor.tr || null, shiny: !!melhor.sh, conta: (account(melhor.c) || {}).name || '', local: melhor.lo || '' },
+  };
+}
+// Pergunta à página do jogo e espera a resposta (a lista de caçadas ou a troca).
+const pedidos = new Map();
+let nPedido = 0;
+function pedirPagina(id, qual, arg, prazo) {
+  const v = views.get(id);
+  if (!v || v.webContents.isDestroyed() || !isGame(v.webContents.getURL())) return Promise.resolve({ ok: false, erro: 'Essa conta não está aberta no PokeDeck.' });
+  return new Promise((ok) => {
+    const n = ++nPedido;
+    const t = setTimeout(() => { pedidos.delete(n); ok({ ok: false, erro: 'A página do jogo não respondeu.' }); }, prazo);
+    pedidos.set(n, { id, fim: (r) => { clearTimeout(t); pedidos.delete(n); ok(r && typeof r === 'object' ? r : { ok: false, erro: 'A página do jogo não respondeu.' }); } });
+    v.webContents.send('deck:pedido', n, qual, arg);
+  });
+}
+async function rotasDoCelular(id, mapa) {
+  const r = await pedirPagina(id, 'rotas', mapa, 20000), rec = recordesDa(id);
+  if (!r.ok) return r;
+  const t = tipos.dados(), porId = new Map(t.especies.map((e) => [e[0], e]));
+  for (const x of r.rotas) {
+    const m = rec[chaveLocal(x.nome)], vistos = (x.especies || []).map((id) => porId.get(id)).filter(Boolean), n = {};
+    for (const e of vistos) for (const tipo of e[3]) n[tipo] = (n[tipo] || 0) + 1;
+    x.xph = m ? m.xph : null;
+    x.pokemon = vistos.map((e) => ({ sp: e[0], nome: e[2] }));
+    x.tipos = t.tipos.filter((y) => n[y.id]).sort((a, b) => n[b.id] - n[a.id]).map(({ id, nome, cor }) => ({ id, nome, cor })); // o mais comum primeiro
+    delete x.especies;
+  }
+  return r;
+}
+const trocarPeloCelular = (id, mapa, local) => pedirPagina(id, 'trocar', { mapa, local }, 40000);
+const cacadasDoCelular = () => contasDoMini().map((a) => ({
+  id: a.id, nome: a.nome, agora: a.local && !a.aviso ? { local: a.local, xph: a.xph } : null,
+  recordes: Object.values(recordesDa(a.id)).sort((x, y) => y.xph - x.xph).map(({ local, xph, pokemon, nivel, shiny, img, quando }) => ({ local, xph, pokemon, nivel, shiny, img, quando })),
+}));
 function showWin() { if (!win || win.isDestroyed()) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); reabrirSoltas(); }
 
+// Os avisos que também vão pro celular: shiny, tier raro e conta fora do jogo.
+function notifyCelular(title, body, assunto) { notify(title, body); if (celular) celular.avisar(title, body, assunto); }
 function notify(title, body) {
   if (!Notification.isSupported()) return;
   const n = new Notification({ title, body, icon: fs.existsSync(ICON) ? ICON : undefined, silent: false });
@@ -830,9 +922,10 @@ function onLeitura(id, l) {
   // Caiu: a conta estava logada e parou de mostrar o jogo por 2 min seguidos.
   if (l.logado) caidaDesde.delete(id);
   else if (antes && antes.logado && !caidaDesde.has(id)) caidaDesde.set(id, Date.now());
-  if (caidaDesde.has(id) && Date.now() - caidaDesde.get(id) > 2 * 60 * 1000 && config.avisos.caiu) {
+  if (caidaDesde.has(id) && Date.now() - caidaDesde.get(id) > 2 * 60 * 1000) {
     caidaDesde.set(id, Infinity);
-    notify(`${a.name} saiu do jogo`, 'A página da conta não mostra mais o jogo. Abra o PokeDeck para conferir.');
+    somarDiario(a, 'quedas');
+    if (config.avisos.caiu) notifyCelular(`${a.name} saiu do jogo`, 'A página da conta não mostra mais o jogo. Abra o PokeDeck para conferir.', `conta-${id}`);
   }
   send('deck:leitura', { id, leitura: l });
 }
@@ -866,7 +959,7 @@ function onShiny(id, s) {
   pushState();
   if (!config.avisos.shiny || Date.now() - (shinyJaAvisado.get(id) || 0) < 20000) return; // o aviso da captura por tier já disse que era shiny
   const oque = nome ? `um ${nome} shiny` : qtd > 1 ? `${qtd} shinys` : 'um shiny';
-  notify(`✦ ${a.name} capturou ${oque}!`, s.local ? `Em ${String(s.local).slice(0, 80)}.` : 'Confira na conta.');
+  notifyCelular(`✦ ${a.name} capturou ${oque}!`, s.local ? `Em ${String(s.local).slice(0, 80)}.` : 'Confira na conta.');
 }
 
 // Pokémon de tier alto: apareceu na caçada de uma conta ou foi capturado por ela. Só avisa do tier escolhido em
@@ -890,14 +983,14 @@ function onTierVisto(id, s) {
   if (agora - (ultimosTier.get(k) || 0) < 60000) return;
   for (const [x, em] of ultimosTier) if (agora - em >= 60000) ultimosTier.delete(x);
   ultimosTier.set(k, agora);
-  notify(`★ Tier ${s.tier} apareceu pra ${a.name}!`, `${qual} selvagem${emLocal(s)}.`);
+  notifyCelular(`★ Tier ${s.tier} apareceu pra ${a.name}!`, `${qual} selvagem${emLocal(s)}.`);
 }
 function onTierPego(id, s) {
   const a = account(id);
   if (!a || !s || !config.avisos.tierPego || !tierVale(s.tier, config.avisos.tierMinPego)) return;
   if (s.shiny) shinyJaAvisado.set(id, Date.now());
   // O jogo manda o resultado antes da animação da bola: espera um pouco pra não estragar a surpresa.
-  setTimeout(() => notify(`★ ${a.name} capturou um Tier ${s.tier}!`, `${detalheTier(s)}${emLocal(s)}.`), 4000);
+  setTimeout(() => notifyCelular(`★ ${a.name} capturou um Tier ${s.tier}!`, `${detalheTier(s)}${emLocal(s)}.`), 4000);
 }
 
 // Toda captura entra no histórico (aba Capturas) e conta pras metas.
@@ -1006,6 +1099,7 @@ function setupIpc() {
   // Vindos das páginas do jogo
   ipcMain.on('game:otim', (e) => { const a = account(idOfSender(e.sender)); e.returnValue = !!a && !!a.otim; }); // síncrono: tem que chegar antes de o jogo abrir
   ipcMain.on('game:leitura', (e, l) => { const id = idOfSender(e.sender); if (id) onLeitura(id, l); });
+  ipcMain.on('game:resposta', (e, n, r) => { const p = pedidos.get(n); if (p && p.id === idOfSender(e.sender)) p.fim(r); });
   ipcMain.on('game:recorde', (e, r) => { const id = idOfSender(e.sender); if (id) onRecorde(id, r); });
   ipcMain.handle('game:recordes', (e) => { const id = idOfSender(e.sender); return id ? recordesDa(id) : {}; });
   ipcMain.on('game:shiny', (e, sh) => { const id = idOfSender(e.sender); if (id) onShiny(id, sh); });
@@ -1040,16 +1134,18 @@ function setupIpc() {
     if (!a) return;
     if (on) desafio.add(id); else desafio.delete(id);
     aplicarFundo(id);
-    if (on) notify(`${a.name} pede a verificação do Cloudflare`, 'Abra essa conta no PokeDeck e clique na caixinha "confirme que você é humano".');
+    if (on) notifyCelular(`${a.name} pede a verificação do Cloudflare`, 'Abra essa conta no PokeDeck e clique na caixinha "confirme que você é humano".', `conta-${id}`);
     pushState();
   });
   ipcMain.on('game:precisaLogin', (e) => {
     const a = account(idOfSender(e.sender));
-    if (a) notify(`${a.name} precisa entrar de novo`, 'O login dessa conta venceu. Abra o PokeDeck e entre na conta.');
+    if (a) notifyCelular(`${a.name} precisa entrar de novo`, 'O login dessa conta venceu. Abra o PokeDeck e entre na conta.', `conta-${a.id}`);
   });
 
   // Vindos da tela do app
   ipcMain.handle('deck:state', () => snapshot());
+  ipcMain.handle('deck:celular:qr', (_e, ip) => celular.qr(String(ip || '')));
+  ipcMain.handle('deck:celular:liberar', () => celular.liberarNoWindows());
   ipcMain.handle('deck:recordes', () => recordes);
   const retangulo = (r) => (r && r.width > 0 && r.height > 0 ? { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) } : null);
   ipcMain.handle('deck:view', (_e, visible, rect, cells) => {
@@ -1132,7 +1228,7 @@ function setupIpc() {
     if (i >= 0 && j >= 0 && j < config.accounts.length) { [config.accounts[i], config.accounts[j]] = [config.accounts[j], config.accounts[i]]; fixarPrincipal(); saveConfig(); }
     return snapshot();
   });
-  ipcMain.handle('deck:settings', (_e, s) => {
+  ipcMain.handle('deck:settings', async (_e, s) => {
     if (s && typeof s === 'object') {
       if ('bandeja' in s) config.bandeja = !!s.bandeja;
       if ('iniciarComPC' in s) { config.iniciarComPC = !!s.iniciarComPC; try { app.setLoginItemSettings({ openAtLogin: config.iniciarComPC, args: ['--escondido'] }); } catch {} }
@@ -1142,6 +1238,7 @@ function setupIpc() {
       }
       if ('album' in s && (s.album === '' || TIERS_AVISO.includes(s.album))) config.album = s.album;
       if (s.mini && typeof s.mini === 'object') mini.mudar(s.mini);
+      if (s.celular && typeof s.celular === 'object') await celular.mudar(s.celular);
       if ('camera' in s) mudarCamera(s.camera);
       if ('atalhos' in s) config.atalhos = !!s.atalhos;
       if ('tiposNoJogo' in s) { config.tiposNoJogo = !!s.tiposNoJogo; for (const v of views.values()) if (!v.webContents.isDestroyed()) v.webContents.send('deck:tiposNoJogo', config.tiposNoJogo); }
@@ -1218,6 +1315,7 @@ app.whenReady().then(() => {
   if (!Array.isArray(config.accounts) || !config.accounts.length) config.accounts = DEFAULT_CONFIG.accounts.map((a) => ({ ...a }));
   config.accounts = config.accounts.slice(0, MAX_ACCOUNTS);
   config.mini = arrumarMini(config.mini);
+  config.celular = arrumarCelular(config.celular);
   fixarPrincipal();
   if (config.principal) config.selected = config.principal; // abre na conta principal
   if (!account(config.selected)) config.selected = config.accounts[0].id;
@@ -1238,7 +1336,12 @@ app.whenReady().then(() => {
   });
   extensoes = criarExtensoes({ app, ipcMain, dialog, shell, session, Menu, BrowserWindow, WebContentsView, readJson, writeJson, pushState, account, contas: () => config.accounts, views, partitionOf, hostJogo: GAME_HOST, icone: fs.existsSync(ICON) ? ICON : undefined, janela: () => (win && !win.isDestroyed() ? win : null) });
   mini = criarMini({ BrowserWindow, screen, ipcMain, config: () => config, saveConfig, contas: contasDoMini, abrirConta: irParaConta, abrirApp: showWin, mudou: pushState, icone: fs.existsSync(ICON) ? ICON : undefined });
+  celular = criarCelular({
+    config: () => config, saveConfig, mudou: pushState, anotarErro, painel: painelDoCelular, resumo: resumoDoCelular, cacadas: cacadasDoCelular,
+    capturas: capturas.buscar, readJson, writeJson, notify, rotas: rotasDoCelular, trocar: trocarPeloCelular, soEmCasa: true,
+  });
   createWindow();
+  celular.aplicar();
   win.on('closed', () => mini.fechar()); // sem a bandeja, fechar o PokeDeck fecha tudo
   mini.aplicar();
   try { createTray(); } catch {}
