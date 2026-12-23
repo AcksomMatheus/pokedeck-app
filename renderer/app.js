@@ -334,7 +334,7 @@ $('#rec-imp').addEventListener('click', async () => {
 let diario = { dias: {} };
 const diaDe = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const fmtDia = (d) => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }); };
-async function carregarDiario() { diario = (await window.deck.invoke('deck:diario')) || { dias: {} }; if (page === 'diario') renderDiario(); if (page === 'wrapped') renderWrapped(); if (typeof avisarSaiu === 'function') avisarSaiu(); }
+async function carregarDiario() { diario = (await window.deck.invoke('deck:diario')) || { dias: {} }; diario.pronto = true; if (page === 'diario') renderDiario(); if (page === 'wrapped') renderWrapped(); if (typeof avisarSaiu === 'function') avisarSaiu(); }
 function somar(lista) {
   const t = { ms: 0, xp: 0, niveis: 0, locais: {} };
   for (const e of lista) { t.ms += e.ms || 0; t.xp += e.xp || 0; t.niveis += e.niveis || 0; for (const [l, ms] of Object.entries(e.locais || {})) t.locais[l] = (t.locais[l] || 0) + ms; }
@@ -345,6 +345,7 @@ function renderDiario() {
   const sel = $('#dia-conta'), filtro = sel.value;
   sel.innerHTML = `<option value="">Todas as contas</option>${state.accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}`;
   sel.value = state.accounts.some((a) => a.id === filtro) ? filtro : '';
+  if (typeof renderEvolucao === 'function') renderEvolucao();
   const hoje = diaDe(Date.now());
   const semana = new Set([...Array(7)].map((_, i) => diaDe(Date.now() - i * 86400000)));
   const contas = state.accounts.filter((a) => !sel.value || a.id === sel.value);

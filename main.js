@@ -64,10 +64,10 @@ function anotarErro(n, e) {
   errosSalvar.set(n, msg);
   try { fs.appendFileSync(dataFile('erros.log'), `${new Date().toISOString()} não consegui salvar ${n}: ${msg}\n`); } catch {}
 }
-function writeJson(n, obj) {
+function writeJson(n, obj, espacos = 2) {
   try {
     fs.mkdirSync(app.getPath('userData'), { recursive: true });
-    const txt = JSON.stringify(obj, null, 2);
+    const txt = JSON.stringify(obj, null, espacos);
     const tmp = dataFile(n) + '.tmp';
     fs.writeFileSync(tmp, txt);
     fs.renameSync(tmp, dataFile(n));
@@ -152,15 +152,16 @@ function migrarRecordes() {
 }
 
 // ---------- Diário: horas logadas, XP, níveis e locais por dia, de cada conta ----------
-// diario.json: { dias: { "2026-12-15": { "<id>": { conta, ms, xp, niveis, locais: { "<local>": ms } } } } }
+// diario.json: { dias: { "2026-12-15": { "<id>": { conta, ms, xp, niveis, locais: { "<local>": ms }, horas: { "14": [xp, ms] } } } } }
 let diario = { dias: {} }, diarioSujo = false;
-const DIAS_GUARDADOS = 90;
+const DIAS_GUARDADOS = 365, DIAS_COM_HORAS = 90; // o XP de cada hora sai antes, pra o arquivo não crescer
 const diaDe = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 function saveDiario() {
   if (!diarioSujo) return;
   const dias = Object.keys(diario.dias).sort();
   for (const d of dias.slice(0, Math.max(0, dias.length - DIAS_GUARDADOS))) delete diario.dias[d];
-  writeJson('diario.json', diario);
+  for (const d of dias.slice(0, Math.max(0, dias.length - DIAS_COM_HORAS))) for (const e of Object.values(diario.dias[d] || {})) delete e.horas;
+  writeJson('diario.json', diario, 0);
   diarioSujo = false;
 }
 // Além dos dias, o diário guarda "totais" que só sobem (desde sempre, por conta). O Bom dia é a diferença
@@ -190,12 +191,18 @@ function somarDiario(a, campo, n = 1, t = Date.now()) {
   tot[campo] = (tot[campo] || 0) + n;
   diarioSujo = true;
 }
+// XP (0) e tempo logado (1) de cada hora do dia, para o gráfico de evolução.
+function somarHora(a, i, n, t) {
+  const h = ((entradaDoDia(a, t).horas ||= {})[new Date(t).getHours()] ||= [0, 0]);
+  h[i] += n;
+}
 function registrarDiario(a, antes, l) {
   if (!antes || !antes.logado || !l.logado) return;
   const dt = Math.min(30000, l.em - antes.em);
   if (!(dt > 0)) return;
   if (metas) metas.tempo(a.id, dt);
   somarDiario(a, 'ms', dt, l.em);
+  somarHora(a, 1, dt, l.em);
   if (l.local) {
     const e = entradaDoDia(a, l.em), tot = totalDa(a);
     e.locais[l.local] = (e.locais[l.local] || 0) + dt;
@@ -204,6 +211,7 @@ function registrarDiario(a, antes, l) {
   if (antes.nivel && l.nivel && Number(l.nivel) > Number(antes.nivel)) somarDiario(a, 'niveis', Number(l.nivel) - Number(antes.nivel), l.em);
   else if (Number.isFinite(antes.xpFaltam) && Number.isFinite(l.xpFaltam) && antes.xpFaltam > l.xpFaltam) {
     somarDiario(a, 'xp', antes.xpFaltam - l.xpFaltam, l.em);
+    somarHora(a, 0, antes.xpFaltam - l.xpFaltam, l.em);
     if (metas) metas.xp(a.id, antes.xpFaltam - l.xpFaltam);
   }
 }
