@@ -346,6 +346,7 @@ body.com-upd #pages { top: 44px; }
 .cap-tier.tA { background: rgba(255, 107, 122, .2); color: #ff94a0; }
 .cap-tier.tB { background: rgba(95, 180, 255, .18); color: var(--accent); }
 .cap-tier.tC { background: rgba(69, 227, 155, .15); color: var(--ok); }
+#cap-tbl tr[data-ficha] { cursor: pointer; } #cap-tbl tr[data-ficha]:hover td { background: var(--s3); } .cap-nome { padding: 0; border: 0; background: none; font-weight: 700; cursor: pointer; }
 .cap-shiny td { background: rgba(255, 226, 122, .06); }
 .saiu-aviso { margin-bottom: 14px; padding: 10px 14px; }
 .saiu-aviso[hidden] { display: none; }

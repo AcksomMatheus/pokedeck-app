@@ -21,6 +21,8 @@ const ESTATICOS = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
+  '/ficha.js': ['ficha.js', 'text/javascript; charset=utf-8'],
+  '/ficha.css': ['ficha.css', 'text/css; charset=utf-8'],
   '/app.webmanifest': ['app.webmanifest', 'application/manifest+json'],
   '/icone.png': [path.join('..', 'build', 'icon.png'), 'image/png'],
   '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
@@ -245,6 +247,7 @@ function criarCelular(d) {
     if (rota === '/api/capturas') {
       return responder(res, 200, await d.capturas({ conta, dias: Math.max(0, Math.min(365, Number(p.get('dias')) | 0)), tier: String(p.get('tier') || '').slice(0, 1), shiny: p.get('shiny') === '1', busca: String(p.get('busca') || '').slice(0, 40), pagina: Number(p.get('pagina')) | 0 }));
     }
+    if (rota === '/api/ficha') { const f = await d.ficha({ t: p.get('t'), c: conta, sp: p.get('sp') }); return responder(res, f ? 200 : 404, f || { erro: 'Essa captura não está mais na lista.' }); }
     if (rota === '/api/capturas/quantas') return responder(res, 200, await d.quantas(conta));
     if (rota === '/api/avisos') return responder(res, 200, { chave: lerAvisos().chaves.publicKey });
     return responder(res, 404, { erro: 'Não existe.' });

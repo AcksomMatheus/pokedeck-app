@@ -31,7 +31,7 @@ function desenharCapturas(r) {
   const { col, dir } = capOrdem;
   const th = (c, t) => `<th data-col="${c}">${t}${col === c ? (dir < 0 ? ' ▾' : ' ▴') : ''}</th>`;
   $('#cap-tbl').innerHTML = `<thead><tr>${th('pokemon', 'Pokémon')}${th('nivel', 'Nível')}${th('tier', 'Tier')}${th('iv', 'IV')}${th('local', 'Local')}${th('conta', 'Conta')}${th('quando', 'Quando')}</tr></thead><tbody>${
-    r.linhas.map((x) => `<tr${x.shiny ? ' class="cap-shiny"' : ''}><td><span class="pk"><img src="${capImg(x.sp)}" alt="" loading="lazy">${x.shiny ? '<span class="tp-shiny">✦</span>' : ''}<b>${esc(x.nome)}</b></span></td>
+    r.linhas.map((x, i) => `<tr data-ficha="${i}"${x.shiny ? ' class="cap-shiny"' : ''}><td><span class="pk"><img src="${capImg(x.sp)}" alt="" loading="lazy">${x.shiny ? '<span class="tp-shiny">✦</span>' : ''}<button class="cap-nome" title="Ver detalhes">${esc(x.nome)}</button></span></td>
       <td>${x.nivel ?? '—'}</td><td>${x.tier ? `<span class="cap-tier t${esc(x.tier)}">${esc(x.tier)}</span>` : '—'}</td>
       <td${x.iv ? ` title="${CAP_IV.map((n, i) => `${n}: ${Number(x.iv[i])}`).join('\n')}"` : ''}>${x.soma === null ? '—' : `${x.soma}<span class="dim">/186 · ${Math.round((x.soma / 186) * 100)}%</span>`}</td>
       <td>${esc(x.local || '—')}</td><td>${esc(x.conta)}</td><td class="dim">${fmtData(x.t)}</td></tr>`).join('')
@@ -42,6 +42,7 @@ function desenharCapturas(r) {
     capOrdem = { col: c, dir: col === c ? -dir : ['pokemon', 'local', 'conta'].includes(c) ? 1 : -1 };
     capPagina = 0; carregarCapturas();
   }));
+  $('#cap-tbl').querySelectorAll('tr[data-ficha]').forEach((tr) => tr.addEventListener('click', () => Ficha.abrir(r.linhas, Number(tr.dataset.ficha), (x) => window.deck.invoke('deck:ficha', { t: x.t, c: x.c, sp: x.sp }))));
   $('#cap-pag').hidden = r.paginas < 2;
   $('#cap-pag-txt').textContent = `Página ${r.pagina + 1} de ${nf(r.paginas)}`;
   $('#cap-ant').disabled = r.pagina === 0;

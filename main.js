@@ -14,6 +14,7 @@ const { criarExtensoes } = require('./extensoes');
 const { criarAlbum } = require('./album');
 const foto = require('./foto');
 const { criarCapturas } = require('./capturas');
+const { notaDe, raridadeDe } = require('./nota');
 const { criarMetas } = require('./metas');
 const { criarLimpeza } = require('./limpeza');
 const { criarMini, arrumar: arrumarMini } = require('./mini');
@@ -374,6 +375,15 @@ function reiniciar() {
   app.quit();
 }
 // O que o 🗔 mini painel mostra de cada conta: os mesmos números do Início, já lidos.
+// A skin que a conta está usando. O nome sai do arquivo do jogo: "prof_oak-halloween.png" é Prof Oak, de Halloween.
+function skinDaConta(id) {
+  const l = leituras.get(id), m = /^https:\/\/pokehunt\.com\.br\/assets\/pokemon\/(?:skins\/tr|gba\/trainers)\/([a-z0-9_-]{1,60})\.png$/.exec((l && l.skin) || '');
+  if (!m) return null;
+  const bonito = (s) => s.replace(/_[mf]$/, '').split(/[_-]/).filter(Boolean).map((p) => p[0].toUpperCase() + p.slice(1)).join(' ');
+  const exclusiva = m[1].startsWith('fundador-'), nome = m[1].replace(/^(fundador|premio)-/, ''), k = nome.indexOf('-');
+  const f = l.fundador, fundador = f && /^\w{1,8}$/.test(f.numero) ? { numero: f.numero, faixa: ['ex', 'legend', 'gold', 'silver'].includes(f.faixa) ? f.faixa : 'bronze' } : null;
+  return { img: l.skin, nome: bonito(k > 0 ? nome.slice(0, k) : nome), estacao: k > 0 ? bonito(nome.slice(k + 1)) : '', exclusiva, fundador };
+}
 function contasDoMini() {
   return config.accounts.map((a) => {
     const l = leituras.get(a.id), poke = (l && l.pokemon) || {};
@@ -384,7 +394,7 @@ function contasDoMini() {
     else if (Date.now() - l.em > 60000) { cor = 'bad'; aviso = '⚠ sem resposta'; }
     else if (!l.logado) { const caiu = caidaDesde.has(a.id); cor = caiu ? 'bad' : 'warn'; aviso = caiu ? '⚠ caiu' : 'fora do jogo'; }
     else if (semXpAvisado.has(a.id)) { cor = 'warn'; aviso = '⚠ sem ganhar XP'; }
-    return { id: a.id, nome: a.name, cor, aviso, img: poke.img || (l && l.retrato) || '', nivel: (l && l.nivel) || null, local: (l && l.local) || '', xph: (l && (l.xphMedido || l.xphPainel)) || null, eta: (l && l.eta) || null, etaAprox: !!(l && l.etaAprox), shinys: shinysDaConta(a.id).hojePegos };
+    return { id: a.id, nome: a.name, cor, aviso, img: poke.img || (l && l.retrato) || '', nivel: (l && l.nivel) || null, local: (l && l.local) || '', xph: (l && (l.xphMedido || l.xphPainel)) || null, eta: (l && l.eta) || null, etaAprox: !!(l && l.etaAprox), shinys: shinysDaConta(a.id).hojePegos, skin: skinDaConta(a.id) };
   });
 }
 // O que o 📱 painel do celular mostra: os números do mini painel, o dia de cada conta e se vale trocar de caçada.
@@ -399,22 +409,34 @@ async function contarCapturasHoje() {
 }
 // A espécie do pokémon em campo, pra página usar a figura animada do jogo. Com skin não: a figura animada é da normal.
 function especieDaImagem(poke) {
+  return /\/skins\//.test((poke && poke.img) || '') ? null : especieDoPoke(poke);
+}
+function especieDoPoke(poke) {
   const img = (poke && poke.img) || '';
-  if (/\/skins\//.test(img)) return null;
   const m = /\/(?:front|battle)\/(?:shiny\/)?([a-z0-9_]+?)(?:-back)?\.(?:png|gif)/.exec(img);
   if (m) return m[1];
   const nome = String((poke && poke.nome) || '').toLowerCase(), e = tipos.dados().especies.find((x) => x[2].toLowerCase() === nome);
   return e ? e[0] : null;
 }
+// O tipo do dia dá mais XP pros pokémon desse tipo (o do treinador não muda) e vira à meia-noite de Brasília.
+// Vale a leitura mais nova entre as contas, desde que seja de depois da virada.
+function tipoDoDia() {
+  const DIA = 86400000, virada = Math.floor((Date.now() - 3 * 3600000) / DIA) * DIA + 3 * 3600000;
+  const l = [...leituras.values()].filter((x) => x.tipoDia && x.em > virada + 60000).sort((a, b) => b.em - a.em)[0];
+  const t = l && tipos.TIPOS.find((x) => x.jogo === l.tipoDia.tipo), pct = t ? Math.round(l.tipoDia.pct) : 0;
+  return pct > 0 && pct <= 1000 ? { tipo: t.id, nome: t.nome, cor: t.cor, icone: t.jogo, pct, bonus: `+${pct}% de XP`, ate: virada + DIA } : null;
+}
 async function painelDoCelular() {
   const { n: pegos, especies } = await contarCapturasHoje(), dia = diario.dias[diaDe(Date.now())] || {};
   const porDex = new Map(tipos.dados().especies.map((e) => [e[1], e[0]]));
+  const tipoDia = tipoDoDia();
   return {
-    especies,
+    especies, tipoDia,
     contas: contasDoMini().map((a) => {
-      const l = leituras.get(a.id) || {}, e = dia[a.id] || {}, poke = l.pokemon || null;
+      const l = leituras.get(a.id) || {}, e = dia[a.id] || {}, poke = l.pokemon || null, sp = especieDoPoke(poke);
       return { ...a, xpPct: l.xpPct ?? null, hoje: { capturas: pegos[a.id] || 0, xp: e.xp || 0, ms: e.ms || 0 },
         poke: poke && { nome: poke.nome, nivel: poke.nivel || '', shiny: !!poke.shiny, sp: especieDaImagem(poke) },
+        bonusDia: !!tipoDia && ((tipos.dados().especies.find((x) => x[0] === sp) || [])[3] || []).includes(tipoDia.tipo),
         selvagens: (l.selvagens || []).slice(0, 6).map((s) => ({ sp: porDex.get(s.dex), tipos: s.tipos })).filter((s) => s.sp),
         conselho: conselho({ logado: !!l.logado && !a.aviso, local: a.local, xph: a.xph, medido: !!l.xphMedido, chave: chaveLocal(a.local), recordes: recordesDa(a.id) }) };
     }),
@@ -931,6 +953,7 @@ function onLeitura(id, l) {
   if (!a || !l) return;
   const antes = leituras.get(id);
   l.em = Date.now();
+  if (!l.skin && antes && antes.nick === (l.nick || antes.nick)) { l.skin = antes.skin; l.fundador = antes.fundador; } // recarregando: fica a última
   leituras.set(id, l);
   travadaDesde.delete(id);
   registrarDiario(a, antes, l);
@@ -1029,6 +1052,17 @@ function onCaptura(id, s) {
   if (!x) return;
   metas.captura(x);
   send('deck:captura', { id });
+}
+// Os detalhes de uma captura, pra ficha que abre na aba Capturas e no celular. O que não foi guardado vem null.
+async function fichaDaCaptura(q) {
+  const f = await capturas.ficha({ t: Number(q && q.t), c: String((q && q.c) || ''), sp: String((q && q.sp) || '') });
+  if (!f) return null;
+  const { x, ...resto } = f, e = tipos.dados().especies.find((y) => y[0] === x.sp), nota = notaDe(x.iv, x.tb);
+  return {
+    ...resto, nota, sp: x.sp, nome: nomeDaEspecie(x.sp), nivel: x.lv ?? null, iv: x.iv || null, tier: x.tr || (nota ? nota.tier : ''), shiny: !!x.sh,
+    local: x.lo || '', t: x.t, conta: (account(x.c) || {}).name || x.n || 'Conta removida', bola: x.bo || null, chance: x.ch ?? null,
+    dex: e ? e[1] : null, raridade: e ? raridadeDe(e[1]) : null, tipos: e ? e[3].map((t) => tipos.TIPOS.find((y) => y.id === t)).filter(Boolean) : [],
+  };
 }
 // Zerar a lista de capturas, pelo PC ou pelo celular. Metas, recordes, álbum e diário (Wrapped) não mudam.
 const pedidoDeCapturas = (q) => ({ conta: String((q && q.conta) || '').slice(0, 20), manterRaras: !!(q && q.manterRaras) });
@@ -1149,6 +1183,7 @@ function setupIpc() {
   ipcMain.on('game:tierPego', (e, t) => { const id = idOfSender(e.sender); if (id) onTierPego(id, t); });
   ipcMain.on('game:captura', (e, c) => { const id = idOfSender(e.sender); if (id) onCaptura(id, c); });
   ipcMain.handle('deck:capturas', (_e, q) => capturas.buscar(q && typeof q === 'object' ? q : {}));
+  ipcMain.handle('deck:ficha', (_e, q) => fichaDaCaptura(q));
   ipcMain.handle('deck:capturas:quantas', (_e, q) => capturas.quantas(pedidoDeCapturas(q)));
   ipcMain.handle('deck:capturas:zerar', (_e, q) => zerarCapturas(q));
   ipcMain.handle('deck:saiu', () => limpeza.lista());
@@ -1385,7 +1420,7 @@ app.whenReady().then(() => {
   mini = criarMini({ BrowserWindow, screen, ipcMain, config: () => config, saveConfig, contas: contasDoMini, abrirConta: irParaConta, abrirApp: showWin, mudou: pushState, icone: fs.existsSync(ICON) ? ICON : undefined });
   celular = criarCelular({
     config: () => config, saveConfig, mudou: pushState, anotarErro, painel: painelDoCelular, resumo: resumoDoCelular, cacadas: cacadasDoCelular,
-    capturas: capturas.buscar, quantas: (conta) => capturas.quantas({ conta }), zerar: zerarCapturas, readJson, writeJson, notify, rotas: rotasDoCelular, trocar: trocarPeloCelular, soEmCasa: true,
+    capturas: capturas.buscar, ficha: fichaDaCaptura, quantas: (conta) => capturas.quantas({ conta }), zerar: zerarCapturas, readJson, writeJson, notify, rotas: rotasDoCelular, trocar: trocarPeloCelular, soEmCasa: true,
   });
   createWindow();
   celular.aplicar();

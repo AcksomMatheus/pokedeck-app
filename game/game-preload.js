@@ -164,6 +164,31 @@ const { ipcRenderer, webFrame } = require('electron');
     const retrato = box && box.querySelector('img');
     return { nick, nivel: m ? Number(m[1]) : null, retrato: retrato ? retrato.src : '' };
   }
+  // A skin em uso: o jogo desenha o rosto dela no botão do topo a partir da figura inteira. Aqui só se anota o
+  // endereço dessa figura na hora do desenho; não pede nada ao jogo nem ao servidor.
+  function skinGancho() {
+    const MARCA = Symbol.for('pokedeck.skin.gancho');
+    if (window[MARCA]) return;
+    window[MARCA] = true;
+    const proto = CanvasRenderingContext2D.prototype, desenhar = proto.drawImage;
+    proto.drawImage = function (img) {
+      if (this.canvas.className === 'pm-bust' && img instanceof HTMLImageElement) this.canvas.dataset.pokedeckSkin = img.src;
+      return desenhar.apply(this, arguments);
+    };
+  }
+  webFrame.executeJavaScript('(' + skinGancho.toString() + ')()').catch(() => {});
+  function lerSkin() {
+    const c = document.querySelector('#header-portrait canvas.pm-bust'), selo = document.querySelector('.header-character .pm-founder-tag');
+    const n = selo && selo.textContent.match(/#\s*(\w{1,8})/);
+    return { skin: (c && c.dataset.pokedeckSkin) || '', fundador: n ? { numero: n[1], faixa: ['ex', 'legend', 'gold', 'silver'].find((f) => selo.classList.contains(f)) || 'bronze' } : null };
+  }
+
+  // O tipo do dia, como o jogo mostra na tela ("+25% de XP, só pro pokémon"). Só aparece com time e treinador nível 8.
+  function lerTipoDia() {
+    const e = document.querySelector('.pm-daytype:not(.pm-gift30)'), selo = e && e.querySelector('.poke-type');
+    const t = selo && /\bt-([a-z]+)/.exec(selo.className), n = e && /(\d+)\s*%/.exec(e.textContent);
+    return t && n ? { tipo: t[1], pct: Number(n[1]) } : null;
+  }
 
   // ---------- 1) Tempo pro próximo nível ----------
   const WINDOW_MS = 15 * 60 * 1000, MIN_SPAN_MS = 60 * 1000, STORE_KEY = 'pokedeck-eta-samples';
@@ -668,7 +693,7 @@ const { ipcRenderer, webFrame } = require('electron');
       let tier = null;
       try { if (ev.iv && tierFn) tier = tierFn(ev); } catch {}
       // Pro histórico entram todas as capturas, até as de Tier D e as que vierem antes de achar a função do tier.
-      document.dispatchEvent(new CustomEvent('pokedeck:captura', { detail: JSON.stringify({ sp: String(ev.sp || ''), tier, nivel: Number.isFinite(ev.lv) ? ev.lv : null, shiny: ev.shiny === true, iv: Array.isArray(ev.iv) ? ev.iv : null }) }));
+      document.dispatchEvent(new CustomEvent('pokedeck:captura', { detail: JSON.stringify({ sp: String(ev.sp || ''), tier, nivel: Number.isFinite(ev.lv) ? ev.lv : null, shiny: ev.shiny === true, iv: Array.isArray(ev.iv) ? ev.iv : null, bola: String(ev.ball || ''), chance: Number.isFinite(ev.chance) ? ev.chance : null, tb: Number.isInteger(ev.tb) ? ev.tb : null }) }));
       if (!TIERS.includes(tier)) return;
       document.dispatchEvent(new CustomEvent('pokedeck:tierPego', { detail: JSON.stringify({ sp: String(ev.sp || ''), tier, nivel: Number.isFinite(ev.lv) ? ev.lv : null, shiny: ev.shiny === true }) }));
     };
@@ -779,7 +804,7 @@ const { ipcRenderer, webFrame } = require('electron');
     document.addEventListener('pokedeck:tierPego', mandar('game:tierPego'));
     document.addEventListener('pokedeck:captura', (e) => {
       let d; try { d = JSON.parse(e.detail); } catch { return; }
-      ipcRenderer.send('game:captura', { sp: String(d.sp || '').slice(0, 40), tier: d.tier, nivel: d.nivel, shiny: d.shiny === true, iv: Array.isArray(d.iv) ? d.iv.slice(0, 6) : null, local: localAtual() });
+      ipcRenderer.send('game:captura', { sp: String(d.sp || '').slice(0, 40), tier: d.tier, nivel: d.nivel, shiny: d.shiny === true, iv: Array.isArray(d.iv) ? d.iv.slice(0, 6) : null, bola: d.bola, chance: d.chance, tb: d.tb, local: localAtual() });
     });
     webFrame.executeJavaScript('(' + tierGancho.toString() + ')()').catch(() => {});
   }
@@ -971,7 +996,7 @@ const { ipcRenderer, webFrame } = require('electron');
     const pct = chip ? parseInt(chip.getAttribute('aria-valuenow') || '', 10) : NaN; // quanto do nível já foi, em %
     ipcRenderer.send('game:leitura', {
       logado: !!chip,
-      nick: tr.nick, nivel: tr.nivel, retrato: tr.retrato,
+      nick: tr.nick, nivel: tr.nivel, retrato: tr.retrato, ...lerSkin(), tipoDia: lerTipoDia(),
       xpFaltam: eta.faltam, xpPct: Number.isFinite(pct) ? pct : null, xphMedido: eta.medido ? Math.round(eta.medido) : null, xphPainel: sessao ? Math.round(sessao.xph) : null,
       sessaoMin: sessao ? sessao.minutos : null, etaMs: eta.ms !== null ? Math.round(eta.ms) : null, etaAprox: eta.aprox,
       eta: eta.ms !== null ? fmtDuration(eta.ms) : null, etaHora: eta.ms ? fmtClock(eta.ms) : null,

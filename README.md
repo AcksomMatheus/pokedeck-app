@@ -12,7 +12,7 @@ Pegue o **PokeDeck-Setup.exe** na [última versão](https://github.com/AcksomMat
 - **Início:** um cartão por conta com nível, XP/h, XP que falta, tempo e horário do próximo nível, local da caçada e pokémon em campo. Mostra também se você está batendo o recorde daquele local.
 - **Tempo pro próximo nível:** aparece no HUD do treinador dentro do jogo (⏱), nas abas e no Início.
 - **Recordes de XP/h:** a maior média de XP/h numa hora inteira caçando num local com o mesmo pokémon em campo. Cada conta tem os seus. Aparece nos cartões da lista de caçadas, no painel da sessão e na aba Recordes (filtro por conta, busca, ordenação, exportar e importar).
-- **Capturas:** o histórico de cada captura das suas contas, com nível, IV, tier, shiny, local, conta e hora, busca, filtros e ordem. As comuns ficam 90 dias; shiny, Tier S e Tier A, para sempre (pasta `capturas/` dos dados do app).
+- **Capturas:** o histórico de cada captura das suas contas, com nível, IV, tier, shiny, local, conta e hora, busca, filtros e ordem. As comuns ficam 90 dias; shiny, Tier S e Tier A, para sempre (pasta `capturas/` dos dados do app). Clicar numa captura abre a ficha do pokémon, no estilo da tela do jogo: a nota, a raridade, os seis IVs, o lugar dela entre as suas da mesma espécie e, nas capturas a partir da 0.9.6, a bola e a chance.
 - **Metas:** chegar num nível, ganhar XP ou capturar pokémon (de um tier, shiny ou de uma espécie), por dia, por semana ou até conseguir, com progresso, previsão no ritmo de agora e aviso ao cumprir.
 - **Atalhos e janela solta:** Ctrl+1 a Ctrl+4 trocam de conta, e o ⧉ abre uma conta numa janela separada, pro segundo monitor.
 - **Shinys vistos e pegos:** cada cartão do Início mostra quantos shinys apareceram pra conta hoje (pela aba Sistema do chat, "Um X SHINY apareceu pro <nick>") e quantos ela pegou, e o total da semana. O Diário, o Bom dia e o Wrapped também mostram vistos x pegos e a taxa de captura.
@@ -34,7 +34,7 @@ Pegue o **PokeDeck-Setup.exe** na [última versão](https://github.com/AcksomMat
 - **Economia:** contas que não estão na tela ficam sem som e sem animações; dá para reabrir sozinha a conta que passar de X MB.
 - **Atualização automática:** procura versão nova sozinho, ao abrir e a cada 15 min. Quando sai uma, avisa pelo Windows e mostra no topo **Baixar e instalar agora**: um clique e ele fecha, instala e abre de novo. Quem escolher "Depois" recebe a versão nova ao sair ou na próxima vez que o PokeDeck abrir. Ele nunca fecha sozinho no meio da caçada.
 - **Mini painel flutuante:** uma janelinha por cima dos outros programas com o XP/h, o tempo pro próximo nível e os shinys de hoje de cada conta. Liga no botão **Mini** da lateral, em Ajustes ou na bandeja; lembra o lugar e deixa escolher transparência, tamanho, contas e números. Clicar numa conta abre o PokeDeck nela.
-- **Painel no celular:** uma página que vira app no iPhone ou no Android, com o XP/h de cada conta, se vale mudar de caçada, as capturas, o resumo do dia e a troca de rota. Funciona no Wi-Fi de casa, com a senha que você escolher. O passo a passo, com QR code, está em Ajustes › Celular.
+- **Painel no celular:** uma página que vira app no iPhone ou no Android, com o XP/h de cada conta, se vale mudar de caçada, as capturas, o resumo do dia e a troca de rota. Funciona no Wi-Fi de casa, com a senha que você escolher. O passo a passo, com QR code, está em Ajustes › Celular. Mostra também a skin que cada conta está usando e o tipo do dia, com o bônus de XP que ele dá pros pokémon desse tipo.
 - **Bandeja e abrir com o Windows:** fechar a janela esconde na bandeja; dá para abrir escondido junto com o PC. O menu do ícone também tem "Reiniciar o PokeDeck", que fecha e abre o app de novo.
 - **Por conta:** zoom, som ligado/desligado, recarregar e renomear.
 
@@ -54,6 +54,7 @@ npm run dist       # instalador e versão portátil para Windows em dist/
 | `game/game-preload.js` | Roda dentro do jogo: tempo pro próximo nível, recordes e a leitura para o Início |
 | `tipos.js`, `tipos.json`, `renderer/tipos.js` | ⚔ Tipos: tabela de tipos, tipos de cada espécie e a aba do app |
 | `capturas.js`, `renderer/capturas.js` | Histórico de capturas: arquivos por mês, busca e a aba |
+| `nota.js`, `celular/ficha.js`, `celular/ficha.css` | A ficha de uma captura: a conta da nota e o desenho, usado no PC e no celular |
 | `metas.js`, `renderer/metas.js` | Metas: contagem, previsão e a aba |
 | `mini.js`, `renderer/mini.*` | Mini painel flutuante: a janelinha, onde ela fica e o desenho |
 | `celular.js`, `celular/` | Painel no celular: o servidor (com senha) e a página |

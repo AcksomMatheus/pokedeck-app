@@ -2,12 +2,14 @@
 // Cada captura das suas contas vira uma linha em userData/capturas/<ano-mês>.jsonl (só acrescenta no fim, então gravar
 // é barato mesmo com milhares por dia). Os arquivos só são lidos quando a aba Capturas está aberta, e saem da memória
 // 3 min depois. Passados 90 dias, ficam só as raras (shiny, Tier S e A).
-// Linha: { t: quando, c: conta, n: nome (só de conta já removida), sp: espécie, lv, iv: [hp, atk, def, spa, spd, spe], tr: tier, sh: 1 se shiny, lo: local }
+// Linha: { t: quando, c: conta, n: nome (só de conta já removida), sp: espécie, lv, iv: [hp, atk, def, spa, spd, spe], tr: tier, sh: 1 se shiny, lo: local,
+//   bo: bola, ch: chance de captura (0 a 1), tb: desempate da nota } (os três últimos só a partir da 0.9.6)
 const fs = require('fs');
 const path = require('path');
+const { tbOk } = require('./nota');
 
 const DIAS_COMUNS = 90, POR_PAGINA = 100, SOLTAR_MS = 3 * 60 * 1000;
-const TIERS = ['D', 'C', 'B', 'A', 'S'];
+const TIERS = ['D', 'C', 'B', 'A', 'S'], BOLAS = ['free', 'poke', 'great', 'ultra', 'master'];
 const ARQUIVO = /^\d{4}-\d{2}\.jsonl$/;
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const mesDe = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
@@ -46,6 +48,9 @@ function criarCapturas({ pasta, nomeDaEspecie, account, anotarErro }) {
     if (TIERS.includes(s.tier)) x.tr = s.tier;
     if (s.shiny === true) x.sh = 1;
     if (s.local) x.lo = String(s.local).slice(0, 80);
+    if (BOLAS.includes(s.bola)) x.bo = s.bola;
+    if (s.chance > 0 && s.chance <= 1) x.ch = Math.round(s.chance * 1e4) / 1e4;
+    if (tbOk(s.tb)) x.tb = s.tb;
     fila.push(x);
     if (!timer) timer = setTimeout(salvar, 2000);
     return x;
@@ -108,8 +113,16 @@ function criarCapturas({ pasta, nomeDaEspecie, account, anotarErro }) {
     return {
       total: r.length, geral: base.length, paginas, pagina, locais, tiers, shinys, melhor, especies: especies.size,
       maisPego: top ? { nome: nomeDaEspecie(top[0]), n: top[1] } : null,
-      linhas: r.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA).map((x) => ({ t: x.t, sp: x.sp, nome: nomeDaEspecie(x.sp), nivel: x.lv ?? null, iv: x.iv || null, soma: somaIv(x.iv), tier: x.tr || '', shiny: !!x.sh, local: x.lo || '', conta: nomeConta(x) })),
+      linhas: r.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA).map((x) => ({ t: x.t, sp: x.sp, nome: nomeDaEspecie(x.sp), nivel: x.lv ?? null, iv: x.iv || null, soma: somaIv(x.iv), tier: x.tr || '', shiny: !!x.sh, local: x.lo || '', conta: nomeConta(x), c: x.c })),
     };
+  }
+  // Uma captura, com o lugar dela entre as da mesma espécie que a conta já fez e a melhor delas.
+  async function ficha(q = {}) {
+    const irmas = (await todas()).filter((x) => x.c === q.c && x.sp === q.sp), x = irmas.find((y) => y.t === q.t);
+    if (!x) return null;
+    const valor = (y) => (y.iv ? somaIv(y.iv) + (y.tb ?? 32768) / 65536 : -1);
+    const com = irmas.filter((y) => y.iv), melhor = com.reduce((m, y) => (!m || valor(y) > valor(m) ? y : m), null);
+    return { x, lugar: x.iv ? 1 + com.filter((y) => valor(y) > valor(x)).length : null, de: com.length, melhorIv: melhor && valor(melhor) > valor(x) ? melhor.iv : null };
   }
   async function contar(serve, desde) { return (await listar(serve, desde)).length; }
   async function listar(serve, desde) { return (await todas(desde)).filter((x) => x.t >= desde && serve(x)); }
@@ -163,6 +176,6 @@ function criarCapturas({ pasta, nomeDaEspecie, account, anotarErro }) {
     for (const x of await todas()) if (!account(x.c)) r.set(nomeConta(x), (r.get(nomeConta(x)) || 0) + 1);
     return r;
   }
-  return { guardar, salvar, buscar, contar, listar, podar, contaSaiu, quantas, apagar, deQuemSaiu };
+  return { guardar, salvar, buscar, ficha, contar, listar, podar, contaSaiu, quantas, apagar, deQuemSaiu };
 }
 module.exports = { criarCapturas, TIERS };

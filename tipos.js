@@ -26,6 +26,8 @@ const TIPOS = [
   ['aco', 'Aço', '#b7b7ce', '⚙'],
   ['fada', 'Fada', '#d685ad', '✨'],
 ].map(([id, nome, cor, icone]) => ({ id, nome, cor, icone }));
+// O nome que o jogo usa por dentro, na mesma ordem (classes da página e figuras em /assets/ui/tipo).
+'normal fire water grass electric ice fighting poison ground flying psychic bug rock ghost dragon dark steel fairy'.split(' ').forEach((n, i) => { TIPOS[i].jogo = n; });
 
 // Atacante -> { defensor: multiplicador }. O que não está aqui é 1x.
 const forte = (l) => Object.fromEntries(l.split(' ').filter(Boolean).map((t) => [t, 2]));

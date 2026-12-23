@@ -24,7 +24,7 @@ document.addEventListener('error', (e) => {
   if (i.dataset.reserva) { i.src = i.dataset.reserva; delete i.dataset.reserva; } else i.style.visibility = 'hidden';
 }, true);
 
-let pagina = 'agora', ultimoOk = 0, contas = [], lidas = [], capPagina = 0, pedido = 0, podeTrocar = false, comAvisos = false, comTermos = false;
+let pagina = 'agora', ultimoOk = 0, contas = [], lidas = [], capPagina = 0, pedido = 0, podeTrocar = false, comAvisos = false, comTermos = false, skins = new Map();
 
 class Fora extends Error {}
 async function pegar(rota, corpo, prazo = 12000) {
@@ -109,11 +109,61 @@ function cenaDaConta(a) {
   const linha = [a.nivel ? `Nível ${esc(a.nivel)}` : '', a.local ? esc(a.local) : 'Sem caçada'].filter(Boolean).join(' · ');
   return cena(p ? { sp: p.sp, shiny: p.shiny, img: a.img } : a.img ? { img: a.img } : null, a.selvagens.map((s) => s.sp), a.local, tipo, {
     parada: a.cor === 'bad' || !a.local,
-    mais: `<div class="nome"><b>${esc(a.nome)}</b><small>${linha}</small></div><span class="estado ${esc(a.cor)}">${esc((a.aviso || (a.local ? 'caçando' : 'no jogo')).replace(/^[⚠⟳] /, ''))}</span>`,
+    mais: `<div class="nome"><b>${esc(a.nome)}</b><small>${linha}</small></div><span class="estado ${esc(a.cor)}">${esc((a.aviso || (a.local ? 'caçando' : 'no jogo')).replace(/^[⚠⟳] /, ''))}</span>${a.bonusDia ? '<span class="com-bonus">▲ Tipo do dia</span>' : ''}`,
   });
 }
+
+// ---------- Tipo do dia ----------
+const faltam = (ms) => { const m = Math.max(1, Math.ceil(ms / 60000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`; };
+function desenharTipoDia(t, com) {
+  const el = $('#tipo-dia');
+  el.hidden = !t;
+  if (!t) return;
+  const nomes = com.length > 1 ? `${com.slice(0, -1).join(', ')} e ${com[com.length - 1]} estão` : `${com[0]} está`, icone = `<img src="${JOGO}/ui/tipo/${esc(t.icone)}.png" alt="">`;
+  el.style.setProperty('--c', t.cor);
+  por(el, `<div class="td-fundo" aria-hidden="true">${icone.repeat(7)}</div><span class="td-selo">${icone}</span>
+    <div class="td-texto"><small>Tipo do dia</small><b>${esc(t.nome)}</b><p><strong>${esc(t.bonus)}</strong> pros seus pokémon desse tipo</p></div>
+    <p class="td-quem">${com.length ? `✓ ${esc(nomes)} com um pokémon desse tipo` : 'Nenhuma conta está com um pokémon desse tipo agora'}</p><small class="td-pe">Só conta pro pokémon. O XP do treinador não muda. <span id="td-falta"></span></small>`);
+  $('#td-falta').textContent = `Muda em ${faltam(t.ate - Date.now())}.`;
+}
+
+// ---------- Skin em uso ----------
+const SKIN = /^https:\/\/pokehunt\.com\.br\/assets\/pokemon\/[\w/-]+\.png$/;
+const FAIXAS = { ex: 'Fundador Lendário EX', legend: 'Fundador Lendário', gold: 'Fundador Ouro', silver: 'Fundador Prata', bronze: 'Fundador Bronze' };
+const brilhos = (n) => `<span class="v-brilhos" aria-hidden="true">${'<i></i>'.repeat(n)}</span>`;
+const figuraDaSkin = (s) => `<span class="v-skin" style="--s:url(${s.img})"><img src="${s.img}" alt=""><i></i></span>`;
+const classeDaSkin = (s) => (s.fundador ? `f-${esc(s.fundador.faixa)}` : 'f-comum');
+function vitrine(a) {
+  const s = a.skin;
+  if (!s || !SKIN.test(s.img)) return '';
+  return `<button class="vitrine ${classeDaSkin(s)}" data-skin="${esc(a.id)}" aria-haspopup="dialog"><i class="v-raios"></i><i class="v-chao"></i>${figuraDaSkin(s)}${brilhos(s.fundador ? 6 : 3)}
+    <span class="v-texto"><small>${s.exclusiva ? 'Skin única, em uso' : 'Skin em uso'}</small><b>${esc(s.nome)}</b>${s.fundador ? `<em>Fundador #${esc(s.fundador.numero)}</em>` : s.estacao ? `<em>${esc(s.estacao)}</em>` : ''}</span></button>`;
+}
+function abrirSkin(a) {
+  const s = a.skin, d = $('#skin');
+  d.className = classeDaSkin(s);
+  d.innerHTML = `<button class="fechar" aria-label="Fechar">✕</button><i class="v-raios"></i><button class="v-palco" aria-label="Animar a skin"><i class="v-anel"></i><i class="v-chao"></i>${figuraDaSkin(s)}${brilhos(s.fundador ? 6 : 3)}</button>
+    <div class="v-nome">${s.fundador ? `<em>#${esc(s.fundador.numero)}</em>` : ''}<h2>${esc(a.nome)}</h2><p>${s.fundador ? FAIXAS[s.fundador.faixa] : 'Treinador'}</p><small>${s.exclusiva ? 'Skin única' : 'Skin'}: ${esc(s.nome)}${s.estacao ? `, ${esc(s.estacao)}` : ''}</small></div>`;
+  d.showModal();
+}
+$('#skin').addEventListener('click', (e) => {
+  const d = $('#skin'), palco = e.target.closest('.v-palco');
+  if (e.target === d || e.target.closest('.fechar')) return d.close();
+  if (!palco) return;
+  palco.classList.remove('festa'); void palco.offsetWidth; palco.classList.add('festa');
+  if (PARADO.matches) return;
+  for (let i = 0; i < 22; i++) {
+    const p = document.createElement('i'), g = (Math.PI * 2 * i) / 22;
+    p.className = 'v-confete';
+    p.style.cssText = `--dx:${Math.round(Math.cos(g) * (90 + (i % 4) * 26))}px;--dy:${Math.round(Math.sin(g) * (90 + (i % 3) * 30))}px;background:hsl(${i * 47} 95% 65%)`;
+    p.addEventListener('animationend', () => p.remove());
+    palco.append(p);
+  }
+});
 function desenharAgora(d) {
   contas = d.contas.map((a) => ({ id: a.id, nome: a.nome, eu: a.poke ? { sp: a.poke.sp, shiny: a.poke.shiny, img: a.img } : null }));
+  skins = new Map(d.contas.map((a) => [a.id, a]));
+  desenharTipoDia(d.tipoDia, d.contas.filter((a) => a.bonusDia).map((a) => a.nome));
   podeTrocar = d.trocar; comAvisos = d.avisos; comTermos = d.termos;
   const soma = (f) => d.contas.reduce((s, a) => s + f(a), 0), shinys = soma((a) => a.shinys);
   contarAte($('#dia-xp'), soma((a) => a.hoje.xp));
@@ -125,10 +175,11 @@ function desenharAgora(d) {
     let el = [...box.children].find((x) => x.dataset.conta === a.id);
     if (!el) {
       el = document.createElement('article'); el.className = 'conta'; el.dataset.conta = a.id;
-      el.innerHTML = '<div class="palco"></div><div class="exp"></div><div class="dados"><div class="xph"><span class="num"><span class="n">–</span><small>XP/h</small></span><small class="eta"></small></div><div class="resto"></div></div>';
+      el.innerHTML = '<div class="palco"></div><div class="exp"></div><div class="v-lugar"></div><div class="dados"><div class="xph"><span class="num"><span class="n">–</span><small>XP/h</small></span><small class="eta"></small></div><div class="resto"></div></div>';
     }
     if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
     por(el.querySelector('.palco'), cenaDaConta(a));
+    por(el.querySelector('.v-lugar'), vitrine(a));
     const exp = el.querySelector('.exp'), pct = Math.max(0, Math.min(100, a.xpPct));
     exp.hidden = !Number.isFinite(a.xpPct);
     if (!exp.firstChild) exp.innerHTML = '<b>EXP</b><div class="barra"><i></i></div><small></small>';
@@ -151,7 +202,11 @@ function desenharCacadas(d) {
 }
 
 // ---------- Capturas ----------
-const linhaCaptura = (x) => `<div class="linha">${foto(sprite(x.sp))}<div class="cresce"><b>${x.shiny ? '<span class="shiny">✦</span> ' : ''}${esc(x.nome)}${x.nivel ? ` Lv ${x.nivel}` : ''}</b><small>${[x.local, x.conta].filter(Boolean).map(esc).join(' · ')}</small></div><div class="dir">${x.tier ? `<span class="tier ${esc(x.tier)}">${esc(x.tier)}</span>` : ''}<small>${x.soma != null ? `IV ${x.soma}/186 · ` : ''}${quando(x.t)}</small></div></div>`;
+const linhaCaptura = (x, i) => `<button class="linha" data-ficha="${i}" aria-haspopup="dialog">${foto(sprite(x.sp))}<div class="cresce"><b>${x.shiny ? '<span class="shiny">✦</span> ' : ''}${esc(x.nome)}${x.nivel ? ` Lv ${x.nivel}` : ''}</b><small>${[x.local, x.conta].filter(Boolean).map(esc).join(' · ')}</small></div><div class="dir">${x.tier ? `<span class="tier ${esc(x.tier)}">${esc(x.tier)}</span>` : ''}<small>${x.soma != null ? `IV ${x.soma}/186 · ` : ''}${quando(x.t)}</small></div></button>`;
+$('#c-lista').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-ficha]');
+  if (b) Ficha.abrir(lidas, Number(b.dataset.ficha), (x) => pegar(`/api/ficha?${new URLSearchParams({ t: x.t, conta: x.c, sp: x.sp })}`).catch((er) => { if (er.message === '404') return null; throw er; }));
+});
 function filtroContas(sel) {
   const el = $(sel), v = el.value;
   el.innerHTML = '<option value="">Todas as contas</option>' + contas.map((a) => `<option value="${esc(a.id)}">${esc(a.nome)}</option>`).join('');
@@ -305,7 +360,7 @@ $('#r-sim').addEventListener('click', async () => {
 });
 $('#r-fechar').addEventListener('click', () => $('#rotas').close());
 $('#rotas').addEventListener('close', () => { trocaDe = null; });
-document.querySelector('main').addEventListener('click', (e) => { const b = e.target.closest('[data-trocar]'); if (b) abrirRotas(b.dataset.trocar); });
+document.querySelector('main').addEventListener('click', (e) => { const b = e.target.closest('[data-trocar]'); if (b) abrirRotas(b.dataset.trocar); const v = e.target.closest('[data-skin]'); if (v) abrirSkin(skins.get(v.dataset.skin)); });
 
 // ---------- Resumo do dia ----------
 $('#d-hora').innerHTML += Array.from({ length: 24 }, (_, h) => `<option value="${h}">às ${h}h</option>`).join('');
