@@ -15,6 +15,7 @@
 <link rel="icon" href="/icone.png">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/ficha.css">
+<link rel="stylesheet" href="/time.css">
 </head>
 <body>
 <div id="abrindo" role="status" aria-label="Abrindo o PokeDeck"><i class="bola"></i></div>
@@ -25,7 +26,7 @@
   <input id="senha" type="password" aria-label="Senha do painel" autocomplete="current-password" maxlength="64" placeholder="Senha">
   <p id="entrar-erro" role="alert"></p>
   <button class="btn">Entrar</button>
-  <p id="instalar">Pra virar app no iPhone: no Safari, toque em Compartilhar e depois em Adicionar à Tela de Início. Faça isso antes de entrar.</p>
+  <p id="instalar">Pra virar app: no iPhone, toque em Compartilhar no Safari e depois em Adicionar à Tela de Início. No Android, toque nos três pontinhos do Chrome e depois em Adicionar à tela inicial. Faça isso antes de entrar.</p>
 </form>
 <div id="app" hidden>
   <header><h1 id="titulo">Agora</h1><span id="vivo" role="status"></span></header>
@@ -60,6 +61,11 @@
   <div id="r-termos" hidden><h3>Antes da primeira troca</h3><p>Quando você confirma, o PokeDeck clica por você na lista de caçadas do jogo, uma vez só.</p><p>O Pokehunt pode ter regras sobre programas que clicam no lugar do jogador. Leia os termos do jogo antes: usar a troca é por sua conta.</p><button class="btn" id="r-entendi">Entendi, ver as rotas</button><button class="btn fraco" id="r-agoranao">Agora não</button></div>
   <div id="r-confirmar" hidden><div id="r-cena"></div><p id="r-pergunta"></p><div id="r-detalhe"></div><button class="btn" id="r-sim">Mudar de rota</button><button class="btn fraco" id="r-nao">Cancelar</button></div>
 </dialog>
+<dialog id="time" aria-labelledby="tm-titulo">
+  <div class="r-topo"><h2 id="tm-titulo">Time</h2><button class="fechar" id="tm-fechar">Fechar</button></div>
+  <div id="tm-rola"><p id="tm-msg" role="status"></p><div id="tm-corpo"></div></div>
+  <div id="tm-pe" hidden></div>
+</dialog>
 <dialog id="resumo" aria-labelledby="d-titulo">
   <div class="r-topo"><h2 id="d-titulo">Resumo do dia</h2><button class="fechar" id="d-fechar">Fechar</button></div>
   <div id="d-dias"><button id="d-antes" aria-label="Dia anterior"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><b id="d-dia"></b><button id="d-depois" aria-label="Dia seguinte"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
@@ -79,5 +85,6 @@
 <script src="/ficha.js"></script>
 <script src="/cacada.js"></script>
 <script src="/app.js"></script>
+<script src="/time.js"></script>
 </body>
 </html>

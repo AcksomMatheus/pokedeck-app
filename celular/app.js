@@ -55,7 +55,7 @@ function conselho(a) {
     ? `<p class="conselho trocar"><b>Vale mudar pra ${esc(alvo.local)}: +${c.pct}% de XP</b><small>${com}</small></p>`
     : `<p class="conselho ficar"><b>Continue aqui</b><small>O melhor dos outros locais é ${com}</small></p>`;
 }
-const botaoTrocar = (a) => (podeTrocar ? `<button class="btn fraco trocar" data-trocar="${esc(a.id)}">Trocar de rota</button>` : '');
+const botaoTrocar = (a) => `<div class="duas"><button class="btn fraco trocar" data-time="${esc(a.id)}">Time e status</button>${podeTrocar ? `<button class="btn fraco trocar" data-trocar="${esc(a.id)}">Trocar de rota</button>` : ''}</div>`;
 
 // ---------- Cenas ----------
 // Figuras, fundos e ícones são os do próprio jogo, baixados do site dele.
@@ -381,7 +381,7 @@ $('#r-sim').addEventListener('click', async () => {
 });
 $('#r-fechar').addEventListener('click', () => $('#rotas').close());
 $('#rotas').addEventListener('close', () => { trocaDe = null; });
-document.querySelector('main').addEventListener('click', (e) => { const b = e.target.closest('[data-trocar]'); if (b) abrirRotas(b.dataset.trocar); const v = e.target.closest('[data-skin]'); if (v) abrirSkin(skins.get(v.dataset.skin)); });
+document.querySelector('main').addEventListener('click', (e) => { const b = e.target.closest('[data-trocar]'); if (b) abrirRotas(b.dataset.trocar); const t = e.target.closest('[data-time]'); if (t) Time.abrir(t.dataset.time); const v = e.target.closest('[data-skin]'); if (v) abrirSkin(skins.get(v.dataset.skin)); });
 
 // ---------- Resumo do dia ----------
 $('#d-hora').innerHTML += Array.from({ length: 24 }, (_, h) => `<option value="${h}">às ${h}h</option>`).join('');
@@ -416,7 +416,7 @@ if (abrirNoResumo) history.replaceState(null, '', '/');
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data === 'resumo') abrirResumo(); });
 
 // ---------- Avisos ----------
-// No iPhone só funcionam com o PokeDeck na Tela de Início e pelo endereço https.
+// Só funcionam pelo endereço https. No iPhone, também só com o PokeDeck na Tela de Início.
 const bytes = (t) => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 async function verAvisos() {
   if (!comAvisos || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
@@ -425,7 +425,7 @@ async function verAvisos() {
   if (sub && !avisosLigados) await pegar('/api/avisos', { ...sub.toJSON(), quieto: true });
   avisosLigados = !!sub;
   const negado = Notification.permission === 'denied';
-  $('#avisos-txt').textContent = negado ? 'Os avisos estão bloqueados. Libere em Ajustes do iPhone › Notificações › PokeDeck.' : sub ? 'Ligados: shiny, tier raro, conta que caiu e o resumo do dia.' : 'Receba quando aparecer shiny ou raro, ou quando uma conta cair.';
+  $('#avisos-txt').textContent = negado ? 'Os avisos estão bloqueados. Libere em Ajustes › Notificações › PokeDeck, no celular.' : sub ? 'Ligados: shiny, tier raro, conta que caiu e o resumo do dia.' : 'Receba quando aparecer shiny ou raro, ou quando uma conta cair.';
   $('#avisos-btn').textContent = sub ? 'Desligar avisos' : 'Ligar avisos';
   $('#avisos-btn').hidden = negado; $('#avisos').hidden = false;
 }

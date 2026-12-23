@@ -23,6 +23,8 @@ const ESTATICOS = {
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/ficha.js': ['ficha.js', 'text/javascript; charset=utf-8'],
   '/ficha.css': ['ficha.css', 'text/css; charset=utf-8'],
+  '/time.js': ['time.js', 'text/javascript; charset=utf-8'],
+  '/time.css': ['time.css', 'text/css; charset=utf-8'],
   '/cacada.js': ['cacada.js', 'text/javascript; charset=utf-8'],
   '/app.webmanifest': ['app.webmanifest', 'application/manifest+json'],
   '/icone.png': [path.join('..', 'build', 'icon.png'), 'image/png'],
@@ -66,7 +68,7 @@ function conselho({ logado, local, xph, medido, chave, recordes }) {
   return { tipo: pct > 10 ? 'trocar' : 'ficar', pct, alvo };
 }
 
-// d: { config(), saveConfig(), mudou(), soEmCasa, anotarErro(n, e), readJson, writeJson, notify(t, b), painel(), bonequinho(conta), resumo(dia), cacadas(), capturas(q), quantas(conta), zerar(q), rotas(conta, mapa), trocar(conta, mapa, local), webpush() (opcional) }
+// d: { config(), saveConfig(), mudou(), soEmCasa, anotarErro(n, e), readJson, writeJson, notify(t, b), painel(), bonequinho(conta), resumo(dia), cacadas(), capturas(q), quantas(conta), zerar(q), rotas(conta, mapa), trocar(conta, mapa, local), time(conta), principal(conta, uid), mudarTime(conta, uids, antes), nota(iv, tb), webpush() (opcional) }
 function criarCelular(d) {
   let servidor = null, estado = 'desligado', erro = null;
   const cfg = () => d.config().celular;
@@ -220,6 +222,14 @@ function criarCelular(d) {
         return responder(res, 200, await d.trocar(String(c.conta || '').slice(0, 20), String(c.mapa || '').slice(0, 80), String(c.local || '').slice(0, 80)));
       }
       if (rota === '/api/rotas') return cfg().trocar ? responder(res, 200, await d.rotas(String(c.conta || '').slice(0, 20), String(c.mapa || '').slice(0, 80))) : responder(res, 403, { erro: 'A troca pelo celular está desligada em Ajustes, no PC.' });
+      if (rota === '/api/time') return responder(res, 200, { ...(await d.time(String(c.conta || '').slice(0, 20))), pode: cfg().trocar });
+      if (rota === '/api/time/principal' || rota === '/api/time/mudar') {
+        if (!cfg().trocar) return responder(res, 403, { erro: 'A troca pelo celular está desligada em Ajustes, no PC.' });
+        const id = String(c.conta || '').slice(0, 20), uids = (l) => Array.isArray(l) && l.length <= 6 && l.every(Number.isSafeInteger);
+        if (rota === '/api/time/principal') return Number.isSafeInteger(c.uid) ? responder(res, 200, await d.principal(id, c.uid)) : responder(res, 400, { erro: 'Pedido inválido.' });
+        return uids(c.uids) && uids(c.antes) ? responder(res, 200, await d.mudarTime(id, c.uids, c.antes)) : responder(res, 400, { erro: 'Pedido inválido.' });
+      }
+      if (rota === '/api/nota') return responder(res, 200, { nota: d.nota(c.iv, c.tb) });
       if (rota === '/api/capturas/zerar') return responder(res, 200, await d.zerar({ conta: String(c.conta || '').slice(0, 20), manterRaras: !!c.manterRaras }));
       if (rota === '/api/avisos') {
         if (!inscrever(c)) return responder(res, 400, { erro: 'Este navegador não serve pra receber avisos.' });

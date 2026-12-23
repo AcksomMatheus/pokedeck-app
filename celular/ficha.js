@@ -33,13 +33,20 @@ window.Ficha = (() => {
   }
   function nota(f) {
     const n = f.nota;
-    if (!n) return '<p class="f-sem">Esta captura foi guardada sem os IVs, então não dá pra calcular a nota.</p>';
+    if (!n) return `<p class="f-sem">${f.meu ? 'O jogo não mandou os IVs deste pokémon' : 'Esta captura foi guardada sem os IVs'}, então não dá pra calcular a nota.</p>`;
     const pct = Math.floor(n.nota * 1000) / 10, sobre = n.exata ? '' : '<small class="f-cerca">cerca de</small>';
     const nasce = n.umEm ? `Só 1 em ${num(n.umEm)} nasce assim` : `${num(pct, 0, 0)}% nascem piores que este`;
     const de = f.de > 1 && f.lugar ? (f.lugar === 1 ? `<p class="f-lugar um">★ Seu melhor ${e(f.nome)} de ${num(f.de)}</p>` : `<p class="f-lugar">Seu ${num(f.lugar)}º melhor ${e(f.nome)} de ${num(f.de)}</p>`) : '';
     return `<div class="f-nota"><div class="f-pct">${sobre}<b data-ate="${pct}">${num(pct, 1)}%</b></div><p class="f-nasce">${nasce}</p><p class="f-topo">top ${topo(n.top)}% · IV ${n.soma} de 186</p>${de}</div>
       <div class="f-barra" style="--p:${(n.lugar * 100).toFixed(2)}%">${n.faixas.map((x) => `<span class="t${x.tier}${x.tier === f.tier ? ' aqui' : ''}" style="flex:${(x.ate - x.de).toFixed(4)}">${x.tier}</span>`).join('')}<i></i></div>`;
   }
+  // Pokémon do time ou da caixa: como ele está agora, com os números do próprio jogo.
+  function status(m) {
+    const v = m.mx ? Math.max(0, Math.min(100, Math.round((m.hp / m.mx) * 100))) : null, n = (x, rot) => (x == null ? '' : `<div><b>${num(x, 0, 0)}</b><small>${rot}</small></div>`);
+    return `<section class="f-status">${v == null ? n(m.hp, 'HP agora') : `<div class="f-vida ${v > 50 ? '' : v > 20 ? 'meio' : 'pouco'}"><p><span>HP</span><b>${m.hp > 0 ? `${num(m.hp)} de ${num(m.mx)}` : 'Desmaiado'}</b></p><span><i style="width:${v}%"></i></span></div>`}${n(m.dps, 'DPS em 1 alvo')}${n(m.forca, 'Força')}</section>
+      ${m.forca == null ? '' : `<p class="f-dica">Força é o quanto aguenta e o quanto bate${m.contra ? ` ${e(m.contra)}` : ''}, na conta do próprio jogo.</p>`}${m.limite ? `<p class="f-dica">Luta como Lv ${num(m.limite)}, o limite do seu nível de treinador.</p>` : ''}`;
+  }
+  const acoes = (l) => (l && l.length ? `<div class="f-acoes">${l.map(([a, t]) => `<button data-fazer="${e(a)}"${a ? '' : ' disabled'}>${e(t)}</button>`).join('')}</div>` : '');
   const quando = (t) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', ' às');
   function html(f, setas) {
     const dex = encodeURIComponent(f.sp), cor = (f.tipos[0] || {}).cor || '#5fb4ff', cor2 = (f.tipos[1] || f.tipos[0] || {}).cor || '#8a6bff';
@@ -57,13 +64,13 @@ window.Ficha = (() => {
       <div class="f-corpo">
         <div class="f-cab"><h2>${f.tier ? `<span class="f-tier t${e(f.tier)}">${e(f.tier)}</span>` : ''}${f.shiny ? '<span class="f-brilha">✦</span> ' : ''}${e(f.nome)}</h2>
           <p>${f.nivel ? `<span>Nv ${num(f.nivel)}</span>` : ''}${f.raridade ? `<span class="f-rar r${f.raridade.n}">◆ ${e(f.raridade.nome)}</span>` : ''}${f.tipos.map((t) => `<span class="f-tipo" style="--c:${t.cor}"><img src="${SITE}/ui/tipo/${t.jogo}.png" alt="">${e(t.nome)}</span>`).join('')}</p></div>
-        ${nota(f)}
+        ${f.meu ? status(f.meu) : ''}${nota(f)}
         ${f.iv ? `<section class="f-dados">${radar(f.iv, f.melhorIv)}${barras(f.iv)}</section>${f.melhorIv ? `<p class="f-legenda"><i></i> Linha tracejada: o seu melhor ${e(f.nome)}</p>` : ''}` : ''}
-        <dl>${linha('Capturado com', f.bola ? `<img src="${bola(f.bola)}" alt=""> ${BOLAS[f.bola]}${f.chance ? ` <small>(${num(f.chance * 100, 0, f.chance < 0.1 ? 1 : 0)}% de chance)</small>` : ''}` : '')}${linha('Local', e(f.local))}${linha('Conta', e(f.conta))}${linha('Quando', quando(f.t))}</dl>
+        <dl>${linha('Capturado com', f.bola ? `<img src="${bola(f.bola)}" alt=""> ${BOLAS[f.bola]}${f.chance ? ` <small>(${num(f.chance * 100, 0, f.chance < 0.1 ? 1 : 0)}% de chance)</small>` : ''}` : '')}${linha('Local', e(f.local))}${linha('Conta', e(f.conta))}${linha('Quando', f.t && quando(f.t))}${linha('Onde está', f.meu && e(f.meu.onde))}</dl>${acoes(f.acoes)}
       </div>`;
   }
 
-  let dlg = null, lista = [], atual = 0, buscar = null, vez = 0;
+  let ficha = null, dlg = null, lista = [], atual = 0, buscar = null, vez = 0;
   function criar() {
     dlg = document.createElement('dialog');
     dlg.id = 'ficha'; dlg.tabIndex = -1;
@@ -73,6 +80,7 @@ window.Ficha = (() => {
     dlg.addEventListener('click', (ev) => {
       const b = ev.target.closest('button');
       if (ev.target === dlg || (b && b.classList.contains('f-fechar'))) return dlg.close();
+      if (b && b.dataset.fazer) { dlg.close(); return ficha.fazer(b.dataset.fazer); }
       if (b && b.dataset.ir) return ir(Number(b.dataset.ir));
       if (b && b.classList.contains('f-poke')) festa(b);
     });
@@ -116,7 +124,8 @@ window.Ficha = (() => {
     let f = null, erro = 'Essa captura não está mais na lista.';
     try { f = await buscar(lista[atual]); } catch { erro = 'Não consegui ler esta captura. Tente de novo.'; }
     if (minha !== vez) return;
-    const setas = `<button class="f-seta" data-ir="-1" aria-label="Captura anterior"${atual > 0 ? '' : ' hidden'}>‹</button><button class="f-seta prox" data-ir="1" aria-label="Próxima captura"${atual < lista.length - 1 ? '' : ' hidden'}>›</button>`;
+    ficha = f;
+    const setas = `<button class="f-seta" data-ir="-1" aria-label="Pokémon anterior"${atual > 0 ? '' : ' hidden'}>‹</button><button class="f-seta prox" data-ir="1" aria-label="Próximo pokémon"${atual < lista.length - 1 ? '' : ' hidden'}>›</button>`;
     const tudo = dlg.querySelector('.f-tudo');
     tudo.innerHTML = f ? html(f, setas) : `<p class="f-sem so">${erro}</p>`;
     dlg.scrollTop = 0;

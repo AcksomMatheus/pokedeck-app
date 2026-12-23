@@ -667,8 +667,153 @@ const { ipcRenderer, webFrame } = require('electron');
     const chegou = await ate(() => chave(localAtual()) === chave(r.nome), 15000);
     return chegou ? { ok: true, nome: r.nome } : { ok: false, erro: `Cliquei em ${r.nome}, mas o jogo ainda não mudou de local. Ele pode estar a caminho ou pedindo uma confirmação na tela do PC.` };
   }
+  // ---------- 2c'') Time e pokémon principal, quando você confirma no celular ----------
+  // Este trecho roda no mundo da página. Ele acha, nos arquivos que o jogo já carregou, o serviço que guarda o estado
+  // (a classe com pokeAction e dispatch) e pega a instância na próxima mensagem que chega. Dali lê o time e a caixa, e
+  // manda a troca pela mesma função que os botões da janela Equipe chamam: um set-active (Mandar pra campo) ou um
+  // party-set (Confirmar do montador de time). HP, DPS e Força saem das funções do próprio jogo, e as regras da sinergia
+  // e dos combos também são lidas dele. O que não for achado fica de fora, sem palpite.
+  function timeGancho() {
+    const MARCA = Symbol.for('pokedeck.time.gancho');
+    if (window[MARCA]) return;
+    window[MARCA] = true;
+    let jogo = null, cls = null, ocupado = false;
+    const f = { hp: null, dps: null, forca: null, ativos: null, teto: null, especies: null, combos: null, degraus: null, premios: null, dexMax: null };
+    const lidos = new Set(), contas = new WeakMap();
+    const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
+    async function ate(cond, ms) { const fim = Date.now() + ms; for (;;) { const r = cond(); if (r) return r; if (Date.now() > fim) return null; await dorme(150); } }
+    const func = (v) => (typeof v === 'function' ? String(v) : '');
+    const lista = (v) => Array.isArray(v) && v.length > 0;
+    function olhar(mod) {
+      const vals = Object.values(mod);
+      for (const v of vals) {
+        if (v && v.prototype && typeof v.prototype.pokeAction === 'function' && typeof v.prototype.dispatch === 'function') cls = v;
+        else if (v instanceof Map && v.get('bulbasaur') && Array.isArray(v.get('bulbasaur').types)) f.especies = v;
+        else if (lista(v) && v.every((x) => x && x.id && Number.isFinite(x.pct) && lista(x.need))) f.combos = v;
+        else if (v && lista(v.degraus) && v.degraus.every((x) => x.n > 0 && x.bonus > 0)) f.degraus = v.degraus;
+        else if (v && v.fire && v.water && typeof v.fire.k === 'string' && lista(v.fire.v)) f.premios = v;
+        const s = func(v);
+        if (!s || s.length > 400) continue;
+        if (/\?\.hp\?\?50\)/.test(s) && v.length >= 2) f.hp = v;
+        if (/^function [\w$]+\(([\w$]+),([\w$]+)=\[\]\)\{return [\w$]+\(\1\)\*[\w$]+\(\1\.sp,\2\)\}$/.test(s)) f.forca = v;
+        if (/^function [\w$]+\([\w$]+\)\{return Math\.min\([\w$]+,[\w$]+\([\w$]+\)\.reduce\(.*\.pct,0\)\)\}$/.test(s)) f.teto = v;
+        if (/new Set\(/.test(s) && /\.dex<=/.test(s) && /\.need,/.test(s)) f.ativos = v;
+      }
+      if (f.combos && vals.includes(f.combos)) {
+        const dps = vals.filter((v) => /^function [\w$]+\(([\w$]+)\)\{return Math\.round\([\w$]+\(\1\)\)\}$/.test(func(v))), dex = vals.filter((v) => Number.isInteger(v) && v > 100);
+        if (dps.length === 1) f.dps = dps[0];
+        if (dex.length === 1) f.dexMax = dex[0];
+      }
+    }
+    let achando = null;
+    const achar = () => achando || (achando = (async () => {
+      const urls = [...new Set(performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(location.origin) && /\.js(\?|$)/.test(u)))];
+      for (const u of urls) {
+        if (lidos.has(u)) continue;
+        let txt = ''; try { txt = await (await fetch(u, { cache: 'force-cache' })).text(); } catch { continue; }
+        lidos.add(u);
+        if (!/pokeAction\(|name:"Bulbasaur"|need:\[\["/.test(txt)) continue;
+        try { olhar(await import(u)); } catch {}
+      }
+      if (cls && !jogo) {
+        const original = cls.prototype.dispatch;
+        cls.prototype.dispatch = function () { jogo = this; cls.prototype.dispatch = original; return original.apply(this, arguments); };
+        if (!await ate(() => jogo, 15000)) cls.prototype.dispatch = original;
+      }
+    })().finally(() => { achando = null; }));
+    const tenta = (g) => { try { const v = g(); return v ?? null; } catch { return null; } };
+    const numero = (v) => (Number.isFinite(v) ? Math.round(v) : null);
+    // Os selvagens da caçada atual, pra Força sair contra eles, como na janela do jogo.
+    const daCacada = () => tenta(() => {
+      if (!f.especies || !jogo.inHunt()) return null;
+      const id = jogo.instance().scenarioId, h = jogo.huntCatalog().find((x) => x.id === id), nomes = new Map([...f.especies].map(([sp, e]) => [e.name, sp]));
+      const eles = h.monsters.map((m) => nomes.get(m.name)).filter(Boolean);
+      return eles.length ? { nome: String(h.name || ''), eles } : null;
+    });
+    function conta(m, nivel, eles) {
+      const chave = `${nivel}|${eles}|${m.lv}|${m.rf}|${m.fu}|${m.ms}|${m.sk}`, antes = contas.get(m);
+      if (antes && antes.chave === chave) return antes;
+      const ef = Number.isFinite(nivel) ? Math.max(1, Math.min(m.lv, Math.floor(nivel))) : m.lv, com = { ...m, lv: ef };
+      const r = { chave, ef, mx: f.hp && numero(tenta(() => f.hp(m.sp, ef, m.rf || 0, com))), d: f.dps && numero(tenta(() => f.dps(com))), fo: f.forca && numero(tenta(() => f.forca(m, eles))) };
+      contas.set(m, r);
+      return r;
+    }
+    const estado = () => (jogo ? jogo.pokeState() : null);
+    const noCampo = (s) => (s.party[s.active] ? s.party[s.active].uid : null);
+    function ler() {
+      const s = estado(), nivel = tenta(() => jogo.playerStats().level), cacada = daCacada(), eles = cacada ? cacada.eles : [], especies = {};
+      const linha = (m) => {
+        const c = conta(m, nivel, eles), e = f.especies && f.especies.get(m.sp);
+        if (e && !especies[m.sp]) especies[m.sp] = { dex: e.dex, nome: e.name, tipos: e.types };
+        return { u: m.uid, sp: m.sp, n: m.nk || '', lv: m.lv, ef: c.ef, iv: m.iv || null, tb: m.tb, tr: m.tr, hp: numero(m.hp), mx: c.mx >= m.hp ? c.mx : null, // vida acima do máximo: a conta do jogo mudou, então fica sem o máximo
+          d: c.d, fo: c.fo, sh: m.sh === true, fv: m.fv === true, ball: m.ball, fixo: m.pn === true || m.pn === 1 };
+      };
+      const combosJogo = f.ativos ? tenta(() => f.ativos(s.party).map((c) => c.id)) : null;
+      return {
+        ok: true, campo: noCampo(s), time: s.party.map(linha), caixa: s.box.map(linha), especies, nivel: numero(nivel), cacada: cacada && cacada.nome,
+        regras: {
+          combos: f.combos && f.dexMax && f.teto && f.especies ? f.combos.map((c) => ({ id: c.id, nome: c.name, pct: c.pct, need: c.need, distinct: c.distinct === true })) : null,
+          teto: f.teto && f.especies ? tenta(() => f.teto([...f.especies.keys()].map((sp) => ({ sp })))) : null, dexMax: f.dexMax, combosJogo,
+          degraus: f.degraus ? [...f.degraus].map((x) => ({ n: x.n, pct: Math.round(x.bonus * 1000) / 10 })).sort((a, b) => a.n - b.n) : null, premios: f.premios,
+        },
+      };
+    }
+    const nomeDe = (m) => m.nk || (f.especies && f.especies.get(m.sp) || {}).name || m.sp;
+    const erro = (e) => ({ ok: false, erro: e });
+    const PERDIDO = 'O jogo não confirmou a troca. Veja a janela Equipe no PC antes de tentar de novo.';
+    async function campo(uid) {
+      const s = estado(), m = s.party.find((x) => x.uid === uid);
+      if (!m) return erro('Esse pokémon não está mais no time dessa conta.');
+      if (!(m.hp > 0)) return erro(`${nomeDe(m)} está desmaiado. Cure o time antes.`);
+      if (noCampo(s) !== uid) {
+        jogo.pokeAction({ op: 'set-active', uid });
+        if (!await ate(() => noCampo(estado()) === uid, 10000)) return erro(PERDIDO);
+      }
+      return { ok: true, nome: nomeDe(m) };
+    }
+    const mesmos = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+    async function time(uids, antes) {
+      const s = estado(), agora = s.party.map((m) => m.uid), todos = new Map([...s.party, ...s.box].map((m) => [m.uid, m])), novos = uids.map((u) => todos.get(u));
+      if (!mesmos(agora, antes)) return erro('O time mudou no jogo enquanto você escolhia. Abra de novo e confira.');
+      if (!uids.length || uids.length > 6 || new Set(uids).size !== uids.length) return erro('O time precisa ter de 1 a 6 pokémon.');
+      if (novos.some((m) => !m)) return erro('Um dos pokémon escolhidos não está mais com você.');
+      if (new Set(novos.map((m) => m.sp)).size !== novos.length) return erro('O jogo não aceita dois pokémon da mesma espécie no time.');
+      if (!novos.some((m) => m.hp > 0)) return erro('Todos os escolhidos estão desmaiados.');
+      if (!mesmos(agora, uids)) {
+        jogo.pokeAction({ op: 'party-set', uids, pin: true });
+        if (!await ate(() => mesmos(estado().party.map((m) => m.uid), uids), 10000)) return erro(PERDIDO);
+      }
+      return { ok: true };
+    }
+    async function atender(p) {
+      if (!estado()) await achar();
+      if (!estado()) return erro(jogo ? 'O jogo ainda não carregou o time dessa conta. Tente de novo em alguns segundos.' : 'Não consegui ler o time no jogo. Tente de novo; se continuar, o PokeDeck precisa de uma atualização.');
+      if (p.op === 'ler') return ler();
+      if (ocupado) return erro('Essa conta ainda está fazendo a troca anterior.');
+      if (jogo.socket && jogo.socket.connected === false) return erro('A conexão dessa conta com o jogo caiu. Tente de novo.');
+      ocupado = true;
+      try { return p.op === 'campo' ? await campo(p.uid) : await time(p.uids, p.antes); } finally { ocupado = false; }
+    }
+    document.addEventListener('pokedeck:time:q', async (e) => {
+      let p, r; try { p = JSON.parse(e.detail); } catch { return; }
+      try { r = await atender(p); } catch { r = erro('O jogo mudou a parte do time. O PokeDeck precisa de uma atualização.'); }
+      document.dispatchEvent(new CustomEvent('pokedeck:time:r', { detail: JSON.stringify({ n: p.n, r }) }));
+    });
+  }
+  let nTime = 0;
+  async function pedirTime(p) {
+    if (temDesafio()) return { ok: false, erro: 'Essa conta está pedindo a verificação do Cloudflare no PC.' };
+    if (!findChip()) return { ok: false, erro: 'Essa conta está fora do jogo.' };
+    await webFrame.executeJavaScript('(' + timeGancho.toString() + ')()'); // só entra na página no primeiro pedido
+    return new Promise((ok) => {
+      const n = ++nTime, ouvir = (e) => { let d; try { d = JSON.parse(e.detail); } catch { return; } if (d.n === n) { document.removeEventListener('pokedeck:time:r', ouvir); ok(d.r); } };
+      document.addEventListener('pokedeck:time:r', ouvir);
+      document.dispatchEvent(new CustomEvent('pokedeck:time:q', { detail: JSON.stringify({ ...p, n }) }));
+      setTimeout(() => document.removeEventListener('pokedeck:time:r', ouvir), 60000);
+    });
+  }
   ipcRenderer.on('deck:pedido', async (_e, n, qual, arg) => {
-    const f = { rotas: lerRotas, trocar: trocarRota }[qual];
+    const f = { rotas: lerRotas, trocar: trocarRota, time: pedirTime }[qual];
     ipcRenderer.send('game:resposta', n, f ? await f(arg) : null);
   });
 

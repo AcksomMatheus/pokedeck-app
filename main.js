@@ -512,6 +512,30 @@ async function rotasDoCelular(id, mapa) {
   return r;
 }
 const trocarPeloCelular = (id, mapa, local) => pedirPagina(id, 'trocar', { mapa, local }, 40000);
+// O time e a caixa de uma conta, com o que o próprio jogo calcula (HP, DPS, Força) e as regras de sinergia e combos dele.
+const COMBOS = { 'Starter Trio': 'Trio inicial', Haunting: 'Assombração', 'Rock and Ground': 'Pedra e Terra', Sky: 'Céu', Mind: 'Mente', Electric: 'Elétrico' };
+async function timeDoCelular(id) {
+  const r = await pedirPagina(id, 'time', { op: 'ler' }, 40000);
+  if (!r.ok) return r;
+  const tipoDoJogo = (t) => (tipos.TIPOS.find((x) => x.jogo === t) || {}).id, porId = new Map(tipos.dados().especies.map((e) => [e[0], e]));
+  const especies = {};
+  for (const m of [...r.time, ...r.caixa]) {
+    if (!especies[m.sp]) {
+      const e = r.especies[m.sp], d = porId.get(m.sp);
+      especies[m.sp] = { dex: e ? e.dex : d ? d[1] : null, nome: nomeDaEspecie(m.sp), raridade: raridadeDe(e ? e.dex : d ? d[1] : null), tipos: e ? e.tipos.map(tipoDoJogo).filter(Boolean) : d ? d[3] : [] };
+    }
+    const n = notaDe(m.iv, m.tb);
+    m.tier = /^[SABCD]$/.test(m.tr) ? m.tr : n ? n.tier : '';
+    m.soma = n ? n.soma : null;
+    m.bola = m.ball; delete m.ball; delete m.tr;
+  }
+  const { regras } = r;
+  if (regras.combos) regras.combos = regras.combos.map((c) => ({ ...c, nome: COMBOS[c.nome] || c.nome, need: c.need.map(([t, n]) => [tipoDoJogo(t), n]) }));
+  if (regras.premios) regras.premios = Object.fromEntries(Object.entries(regras.premios).map(([t, p]) => [tipoDoJogo(t), p]));
+  return { ...r, especies, tipos: Object.fromEntries(tipos.TIPOS.map((t) => [t.id, { nome: t.nome, cor: t.cor, jogo: t.jogo }])) };
+}
+const mudarPrincipal = (id, uid) => pedirPagina(id, 'time', { op: 'campo', uid }, 45000);
+const mudarTime = (id, uids, antes) => pedirPagina(id, 'time', { op: 'time', uids, antes }, 45000);
 const cacadasDoCelular = () => contasDoMini().map((a) => ({
   id: a.id, nome: a.nome, agora: a.local && !a.aviso ? { local: a.local, xph: a.xph } : null,
   recordes: Object.values(recordesDa(a.id)).sort((x, y) => y.xph - x.xph).map(({ local, xph, pokemon, nivel, shiny, img, quando }) => ({ local, xph, pokemon, nivel, shiny, img, quando })),
@@ -1441,7 +1465,7 @@ app.whenReady().then(() => {
   mini = criarMini({ BrowserWindow, screen, ipcMain, config: () => config, saveConfig, contas: contasDoMini, abrirConta: irParaConta, abrirApp: showWin, mudou: pushState, icone: fs.existsSync(ICON) ? ICON : undefined });
   celular = criarCelular({
     config: () => config, saveConfig, mudou: pushState, anotarErro, painel: painelDoCelular, bonequinho: bonequinhoDaConta, resumo: resumoDoCelular, cacadas: cacadasDoCelular,
-    capturas: capturas.buscar, ficha: fichaDaCaptura, quantas: (conta) => capturas.quantas({ conta }), zerar: zerarCapturas, readJson, writeJson, notify, rotas: rotasDoCelular, trocar: trocarPeloCelular, soEmCasa: true,
+    capturas: capturas.buscar, ficha: fichaDaCaptura, quantas: (conta) => capturas.quantas({ conta }), zerar: zerarCapturas, readJson, writeJson, notify, rotas: rotasDoCelular, trocar: trocarPeloCelular, time: timeDoCelular, nota: notaDe, principal: mudarPrincipal, mudarTime, soEmCasa: true,
   });
   createWindow();
   celular.aplicar();
