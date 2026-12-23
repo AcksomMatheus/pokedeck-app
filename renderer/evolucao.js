@@ -65,13 +65,13 @@ function evoDados(conta) {
   const hoje = diaDe(Date.now());
   const comDados = Object.keys(diario.dias).filter((d) => d <= hoje && evoSomaDia(d, conta).ms > 0).sort();
   const primeiro = comDados[0] || hoje;
-  const pedido = evoMais(hoje, 1 - evoDias), semana = evoMais(hoje, -6);
-  // Com poucos dias guardados, o gráfico começa no primeiro (e mostra pelo menos uma semana), em vez de um vazio enorme.
-  const de = primeiro > pedido ? (primeiro < semana ? primeiro : semana) : pedido;
+  const pedido = evoMais(hoje, 1 - evoDias), de = primeiro > pedido ? primeiro : pedido;
   const dias = evoIntervalo(de, hoje, conta);
+  // Com menos de uma semana guardada, sobram lugares vazios para os próximos dias, e a curva vai se formando ali.
+  const proximos = dias.length < 7 ? evoIntervalo(evoMais(hoje, 1), evoMais(de, 6), conta) : [];
   const antesDe = evoMais(pedido, -evoDias);
   const antes = primeiro <= antesDe ? evoTotal(evoIntervalo(antesDe, evoMais(pedido, -1), conta), 'xp') : 0;
-  return { hoje, primeiro, vazio: !comDados.length, dias, antes, conta };
+  return { hoje, primeiro, vazio: !comDados.length, dias, proximos, antes, conta };
 }
 
 // ---------- Desenho ----------
@@ -139,12 +139,12 @@ function evoNumeros(dd) {
 }
 function evoGrafDias(dd, cor) {
   const semanas = evoDias > 90 && dd.dias.length > 90;
-  const base = semanas ? evoPorSemana(dd.dias) : dd.dias;
+  const base = semanas ? evoPorSemana(dd.dias) : [...dd.dias, ...dd.proximos];
   const passo = Math.ceil(base.length / 12);
   const itens = base.map((x, i) => ({
     rotulo: semanas ? `Semana de ${evoCurto(x.d)}` : fmtDia(x.d),
     eixo: (base.length - 1 - i) % passo === 0 ? evoCurto(x.d) : '',
-    dica: evoDicaTxt(semanas ? `${evoCurto(x.d)} a ${evoCurto(x.fim)}` : fmtDia(x.d), x, cor, [x.ms ? `${fmtHoras(x.ms)} logadas` : 'sem jogar', x.niveis ? `+${evoPlural(x.niveis, 'nível', 'níveis')}` : '']),
+    dica: x.d > dd.hoje ? `<small>${esc(fmtDia(x.d))}</small>ainda não chegou` : evoDicaTxt(semanas ? `${evoCurto(x.d)} a ${evoCurto(x.fim)}` : fmtDia(x.d), x, cor, [x.ms ? `${fmtHoras(x.ms)} logadas` : 'sem jogar', x.niveis ? `+${evoPlural(x.niveis, 'nível', 'níveis')}` : '']),
     xp: x.xp, contas: x.contas, dia: semanas ? '' : x.d, marcado: !semanas && x.d === evoDia,
   }));
   const ids = evoOrdem().filter((id) => dd.dias.some((x) => x.contas[id] > 0));

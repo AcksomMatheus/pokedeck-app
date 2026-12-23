@@ -120,7 +120,7 @@ function donoDe(r) {
 }
 // Junta um recorde na conta certa; devolve true se entrou (novo ou maior que o de lá).
 function juntarRecorde(v, chaveDoLocal) {
-  if (!v || typeof v !== 'object' || v.metodo !== '1h' || !v.local || !(Number(v.xph) > 0)) return false; // arquivo antigo (pico do painel) não entra
+  if (!v || typeof v !== 'object' || v.metodo !== '1h' || !v.local || !(Number(v.xph) > 0) || recordeDoBeta(v)) return false; // arquivo antigo (pico do painel) e recorde do beta não entram
   const a = donoDe(v);
   if (!a) return false;
   const k = `${a.id}|${chaveLocal(chaveDoLocal || v.local)}`;
@@ -149,6 +149,25 @@ function migrarRecordes() {
   for (const [k] of velhos) delete recordes[k];
   for (const [k, r] of velhos) juntarRecorde(r && { ...r, contaId: undefined }, localDaChave(k));
   saveRecordes();
+}
+
+// O Pokehunt saiu do beta em 21/12/2026, ao meio-dia de Brasília, e todo mundo recomeçou do zero. Os dias e os recordes do beta
+// saem do diário e da lista, porque o ritmo de lá não vale mais. O dia 21 sai junto: só há o total dele, com os dois jogos misturados.
+// Fica uma cópia em beta-antigo.json. Capturas e álbum não mudam.
+const LANCAMENTO_MS = Date.UTC(2026, 11, 21, 15), PRIMEIRO_DIA = '2026-12-22';
+const recordeDoBeta = (r) => !(Number(r.quando) >= LANCAMENTO_MS);
+function tirarBeta() {
+  const dias = Object.keys(diario.dias).filter((d) => d < PRIMEIRO_DIA), rec = Object.keys(recordes).filter((k) => recordes[k] && recordeDoBeta(recordes[k]));
+  if (!dias.length && !rec.length) return;
+  const copia = readJson('beta-antigo.json', {});
+  copia.dias = { ...copia.dias, ...Object.fromEntries(dias.map((d) => [d, diario.dias[d]])) };
+  copia.recordes = { ...copia.recordes, ...Object.fromEntries(rec.map((k) => [k, recordes[k]])) };
+  writeJson('beta-antigo.json', copia, 0);
+  if (!fs.existsSync(dataFile('beta-antigo.json'))) return; // não deu pra guardar a cópia: tenta de novo na próxima abertura
+  for (const d of dias) delete diario.dias[d];
+  for (const k of rec) delete recordes[k];
+  if (dias.length) { diarioSujo = true; saveDiario(); }
+  if (rec.length) saveRecordes();
 }
 
 // ---------- Diário: horas logadas, XP, níveis e locais por dia, de cada conta ----------
@@ -1346,6 +1365,7 @@ app.whenReady().then(() => {
   migrarRecordes();
   diario = readJson('diario.json', { dias: {} });
   if (!diario.dias || typeof diario.dias !== 'object') diario = { dias: {} };
+  tirarBeta();
   capturas = criarCapturas({ pasta: dataFile('capturas'), nomeDaEspecie, account, anotarErro });
   metas = criarMetas({ readJson, writeJson, notify, account, contas: () => config.accounts, leituras, nomeDaEspecie, avisar: () => config.avisos.meta !== false, inicial: inicialDaMeta, mudou: pushState });
   setupIpc();
@@ -1359,7 +1379,7 @@ app.whenReady().then(() => {
   });
   limpeza = criarLimpeza({
     contas: () => config.accounts, diario: () => diario, recordes: () => recordes, capturas, album,
-    salvar: () => { diarioSujo = true; saveDiario(); saveRecordes(); avisarRecordes(); send('deck:captura', {}); },
+    salvar: () => { diarioSujo = true; saveDiario(); saveRecordes(); fs.rmSync(dataFile('beta-antigo.json'), { force: true }); avisarRecordes(); send('deck:captura', {}); },
   });
   extensoes = criarExtensoes({ app, ipcMain, dialog, shell, session, Menu, BrowserWindow, WebContentsView, readJson, writeJson, pushState, account, contas: () => config.accounts, views, partitionOf, hostJogo: GAME_HOST, icone: fs.existsSync(ICON) ? ICON : undefined, janela: () => (win && !win.isDestroyed() ? win : null) });
   mini = criarMini({ BrowserWindow, screen, ipcMain, config: () => config, saveConfig, contas: contasDoMini, abrirConta: irParaConta, abrirApp: showWin, mudou: pushState, icone: fs.existsSync(ICON) ? ICON : undefined });
