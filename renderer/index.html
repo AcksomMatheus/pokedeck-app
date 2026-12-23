@@ -64,6 +64,7 @@
     <section class="page" id="page-capturas">
       <header class="page-head">
         <div><h1>Histórico de capturas</h1><p class="sub">Tudo que as suas contas capturaram com o PokeDeck aberto. As comuns ficam guardadas por 90 dias; shiny, Tier S e Tier A, para sempre.</p></div>
+        <div class="row"><button class="btn ghost" id="cap-zerar">🗑 Zerar a lista</button></div>
       </header>
       <div class="row cap-filtros">
         <input id="cap-busca" type="search" placeholder="Buscar pokémon">
@@ -98,6 +99,7 @@
         <div><h1>Diário das contas</h1><p class="sub">Horas logadas, XP, níveis ganhos e onde cada conta caçou, dia a dia. Fica só neste PC (os últimos 90 dias).</p></div>
         <div class="row"><select id="dia-conta" title="Mostrar o diário de qual conta"><option value="">Todas as contas</option></select></div>
       </header>
+      <div class="card row saiu-aviso" data-saiu hidden></div>
       <div id="dia-resumo" class="cards"></div>
       <h2 class="sec">Dia a dia</h2>
       <div class="card"><table class="tbl" id="dia-tbl"></table></div>
@@ -116,6 +118,7 @@
           <select id="wr-conta" title="Conta"><option value="">Todas as contas</option></select>
         </div>
       </header>
+      <div class="card row saiu-aviso" data-saiu hidden></div>
       <div class="wr-wrap"><div id="wr-card" class="wr-card"></div></div>
       <div class="row wr-acoes">
         <button class="btn" id="wr-salvar">Salvar imagem</button>
@@ -182,7 +185,9 @@
         <h3>Recordes</h3>
         <p>Depois de 1 hora caçando num local com o mesmo pokémon em campo, o PokeDeck guarda a média de XP/h dessa hora (o XP que entrou de verdade). Fica só o pokémon com a maior média em cada local. O recorde aparece nos cartões da lista de caçadas, no painel da sessão e na aba Recordes. Cada conta tem os seus recordes.</p>
         <h3>Capturas</h3>
-        <p>A aba <b>Capturas</b> guarda cada pokémon que as suas contas capturam: nível, IV, tier, shiny, local, conta e hora. Dá pra buscar pelo nome, filtrar e ordenar clicando no título da coluna. O IV é a soma dos seis atributos (o máximo é 186); passe o mouse em cima pra ver cada um. Só entram as capturas feitas com o PokeDeck aberto.</p>
+        <p>A aba <b>Capturas</b> guarda cada pokémon que as suas contas capturam: nível, IV, tier, shiny, local, conta e hora. Dá pra buscar pelo nome, filtrar e ordenar clicando no título da coluna. O IV é a soma dos seis atributos (o máximo é 186); passe o mouse em cima pra ver cada um. Só entram as capturas feitas com o PokeDeck aberto. O botão <b>🗑 Zerar a lista</b> apaga as capturas de uma conta ou de todas, e dá pra manter shiny, Tier S e Tier A. Recordes, metas, álbum, diário e Wrapped não mudam.</p>
+        <h3>Contas excluídas</h3>
+        <p>Quando você remove uma conta, o histórico dela continua guardado e ela segue no Diário e no Wrapped. Pra apagar, marque a caixinha na hora de remover ou use <b>Ajustes › Contas excluídas</b>. Só aparecem ali contas que não estão mais no app.</p>
         <h3>Metas</h3>
         <p>Na aba <b>Metas</b> você cria metas de nível, de XP ou de capturas, pra uma conta ou pra todas, com prazo por dia, por semana ou até conseguir. A previsão usa o ritmo de agora e conta com a conta caçando sem parar. O jogo só mostra o XP do nível atual, então a previsão de vários níveis à frente é uma <b>estimativa</b>, que melhora conforme as contas sobem de nível. O PokeDeck avisa quando uma meta é cumprida.</p>
         <h3>Atalhos e janela solta</h3>
@@ -228,6 +233,7 @@
   <dialog id="ex-rev"></dialog>
   <dialog id="al-ver"></dialog>
   <dialog id="cel-guia" aria-labelledby="cg-titulo"></dialog>
+  <dialog id="lp-dlg"></dialog>
   <div id="toasts"></div>
   <script src="app.js"></script>
   <script src="tipos.js"></script>
@@ -236,5 +242,6 @@
   <script src="capturas.js"></script>
   <script src="metas.js"></script>
   <script src="celular.js"></script>
+  <script src="limpeza.js"></script>
 </body>
 </html>

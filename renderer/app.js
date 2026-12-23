@@ -334,7 +334,7 @@ $('#rec-imp').addEventListener('click', async () => {
 let diario = { dias: {} };
 const diaDe = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const fmtDia = (d) => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }); };
-async function carregarDiario() { diario = (await window.deck.invoke('deck:diario')) || { dias: {} }; if (page === 'diario') renderDiario(); if (page === 'wrapped') renderWrapped(); }
+async function carregarDiario() { diario = (await window.deck.invoke('deck:diario')) || { dias: {} }; if (page === 'diario') renderDiario(); if (page === 'wrapped') renderWrapped(); if (typeof avisarSaiu === 'function') avisarSaiu(); }
 function somar(lista) {
   const t = { ms: 0, xp: 0, niveis: 0, locais: {} };
   for (const e of lista) { t.ms += e.ms || 0; t.xp += e.xp || 0; t.niveis += e.niveis || 0; for (const [l, ms] of Object.entries(e.locais || {})) t.locais[l] = (t.locais[l] || 0) + ms; }
@@ -580,9 +580,11 @@ function renderAjustes() {
     `<div class="item"><div class="grow"><b>🧹 Limpar a memória de todas agora</b><small>Uma conta por vez; cada uma leva uns 30 segundos pra voltar a caçar.</small></div><button class="btn ghost sm" id="aj-limpar">Limpar</button></div>`,
     '<h2 class="sec">Outros</h2>',
     `<div class="item"><div class="grow"><b>Apagar todos os recordes</b><small>Não dá para desfazer. Exporte antes se quiser guardar.</small></div><button class="btn ghost sm" id="aj-zerar">Apagar</button></div>`,
+    '<div class="item"><div class="grow"><b>Contas excluídas</b><small>Apaga o histórico que sobrou de contas que você já removeu: diário, Wrapped, recordes, capturas e álbum.</small></div><button class="btn ghost sm" id="aj-saiu">Ver e apagar</button></div>',
     `<div class="item"><div class="grow"><b>PokeDeck ${esc(state.versao)}</b><small>Até ${state.max} contas. Os logins ficam só neste PC.</small></div></div>`,
     `<div class="item"><div class="grow"><b>Atualização</b><small id="aj-upd-txt">${esc(textoUpd())}</small></div><button class="btn ghost sm" id="aj-upd">Procurar atualização</button></div>`,
   ].join('');
+  $('#aj-saiu').addEventListener('click', abrirSaiu);
   $('#aj-upd').addEventListener('click', async () => { const ok = await window.deck.invoke('deck:update:procurar'); if (!ok) toast('A atualização automática só funciona no app instalado ou no portátil.'); else if (['baixando', 'pronta', 'disponivel'].includes(upd.fase)) { updDepois = null; renderUpd(); } });
   const on = (id, fn) => $(id).addEventListener('change', (e) => fn(e.target.checked));
   on('#aj-bandeja', (v) => act('deck:settings', { bandeja: v }));

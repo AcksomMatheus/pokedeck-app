@@ -111,6 +111,19 @@ function criarAlbum({ ipcMain, readJson, writeJson, pasta, tierVale, minimo, nom
     for (const x of itens) if (x.contaId === id) { x.contaId = saiu; n++; }
     if (n) mudou();
   }
-  return { visto, pego, contaSaiu };
+  // Registros de contas que não estão mais no app: nome -> quantos, e apagar os de uma delas (com os prints).
+  const nomeDe = (x) => x.conta || 'Conta removida';
+  function deQuemSaiu() {
+    const r = new Map();
+    for (const x of itens) if (!conta(x.contaId)) r.set(nomeDe(x), (r.get(nomeDe(x)) || 0) + 1);
+    return r;
+  }
+  function apagarDe(nome) {
+    const sai = (x) => !conta(x.contaId) && nomeDe(x) === nome;
+    for (const x of itens) if (sai(x)) apagarFotos(x.id);
+    itens = itens.filter((x) => !sai(x));
+    mudou();
+  }
+  return { visto, pego, contaSaiu, deQuemSaiu, apagarDe };
 }
 module.exports = { criarAlbum };

@@ -15,6 +15,7 @@ const { criarAlbum } = require('./album');
 const foto = require('./foto');
 const { criarCapturas } = require('./capturas');
 const { criarMetas } = require('./metas');
+const { criarLimpeza } = require('./limpeza');
 const { criarMini, arrumar: arrumarMini } = require('./mini');
 const { criarCelular, arrumar: arrumarCelular, conselho } = require('./celular');
 
@@ -244,6 +245,7 @@ function verBomDia() {
 let win = null, tray = null, quitting = false;
 let capturas = null, metas = null; // histórico de capturas (capturas.js) e metas (metas.js)
 let album = null;     // 📸 álbum de raros (album.js)
+let limpeza = null;   // 🧹 zerar capturas e apagar dados de contas que saíram (limpeza.js)
 let mini = null; // 🗔 mini painel flutuante (mini.js)
 let celular = null; // 📱 painel no celular (celular.js)
 let extensoes = null; // 🧩 extensões do Chrome de cada conta (extensoes.js)
@@ -1001,6 +1003,14 @@ function onCaptura(id, s) {
   metas.captura(x);
   send('deck:captura', { id });
 }
+// Zerar a lista de capturas, pelo PC ou pelo celular. Metas, recordes, álbum e diário (Wrapped) não mudam.
+const pedidoDeCapturas = (q) => ({ conta: String((q && q.conta) || '').slice(0, 20), manterRaras: !!(q && q.manterRaras) });
+async function zerarCapturas(q) {
+  const n = await capturas.apagar(pedidoDeCapturas(q));
+  capturasHoje.em = 0; // o painel do celular conta de novo
+  send('deck:captura', {});
+  return n === null ? { ok: false, erro: 'O Windows não deixou apagar uma parte da lista. Tente de novo.' } : { ok: true, n };
+}
 // Quanto uma meta "por dia" ou "por semana" já tem quando é criada: o que o diário e o histórico contaram no período.
 async function inicialDaMeta(m, serve) {
   const r = { feito: 0, ms: 0 }, ids = m.conta ? [m.conta] : config.accounts.map((a) => a.id);
@@ -1112,6 +1122,10 @@ function setupIpc() {
   ipcMain.on('game:tierPego', (e, t) => { const id = idOfSender(e.sender); if (id) onTierPego(id, t); });
   ipcMain.on('game:captura', (e, c) => { const id = idOfSender(e.sender); if (id) onCaptura(id, c); });
   ipcMain.handle('deck:capturas', (_e, q) => capturas.buscar(q && typeof q === 'object' ? q : {}));
+  ipcMain.handle('deck:capturas:quantas', (_e, q) => capturas.quantas(pedidoDeCapturas(q)));
+  ipcMain.handle('deck:capturas:zerar', (_e, q) => zerarCapturas(q));
+  ipcMain.handle('deck:saiu', () => limpeza.lista());
+  ipcMain.handle('deck:saiu:apagar', (_e, chaves, comAlbum) => limpeza.apagar(Array.isArray(chaves) ? chaves : [], !!comAlbum));
   ipcMain.handle('deck:metas', () => metas.snapshot());
   ipcMain.handle('deck:meta:criar', async (_e, d) => ({ ...(await metas.criar(d && typeof d === 'object' ? d : {})), metas: metas.snapshot() }));
   ipcMain.handle('deck:meta:apagar', (_e, id) => { metas.apagar(id); return metas.snapshot(); });
@@ -1190,15 +1204,14 @@ function setupIpc() {
   ipcMain.handle('deck:select', (_e, id) => { if (account(id)) { config.selected = id; saveConfig(); layout(); } return snapshot(); });
   ipcMain.handle('deck:add', () => {
     if (config.accounts.length >= MAX_ACCOUNTS) return snapshot();
-    let n = 1; while (config.accounts.some((a) => a.id === `a${n}`)) n++;
-    const a = { id: `a${n}`, name: `Conta ${config.accounts.length + 1}`, muted: true, zoom: 1 };
+    const a = { id: limpeza.idNovo(), name: `Conta ${config.accounts.length + 1}`, muted: true, zoom: 1 };
     config.accounts.push(a); config.selected = a.id; saveConfig(); openAccount(a);
     return snapshot();
   });
   ipcMain.handle('deck:remove', async (_e, id) => {
     const a = account(id);
     if (!a) return snapshot();
-    const r = await dialog.showMessageBox(win, { type: 'warning', buttons: ['Remover', 'Cancelar'], defaultId: 1, cancelId: 1, title: 'Remover conta', message: `Remover "${a.name}" do PokeDeck?`, detail: 'O login dessa conta é apagado deste PC. A conta no jogo não muda nada.' });
+    const r = await dialog.showMessageBox(win, { type: 'warning', buttons: ['Remover', 'Cancelar'], defaultId: 1, cancelId: 1, title: 'Remover conta', message: `Remover "${a.name}" do PokeDeck?`, detail: 'O login dessa conta é apagado deste PC. A conta no jogo não muda nada.\n\nO histórico dela fica guardado, a não ser que você marque a caixinha. Também dá pra apagar depois, em Ajustes.', checkboxLabel: 'Apagar também o histórico dela no PokeDeck: diário, Wrapped, recordes, capturas e álbum', checkboxChecked: false });
     if (r.response !== 0) return snapshot();
     closeAccount(id);
     config.accounts = config.accounts.filter((x) => x.id !== id);
@@ -1208,6 +1221,8 @@ function setupIpc() {
     if (config.selected === id) config.selected = config.accounts[0] ? config.accounts[0].id : null;
     saveConfig();
     extensoes.contaSaiu(id); album.contaSaiu(id);
+    limpeza.contaSaiu(id, a.name);
+    if (r.checkboxChecked) await limpeza.apagar([JSON.stringify([a.name, ''])], true);
     try { await session.fromPartition(partitionOf(id)).clearStorageData(); } catch {}
     layout();
     return snapshot();
@@ -1334,11 +1349,15 @@ app.whenReady().then(() => {
     mostrar: (arq, pasta) => { if (arq) shell.showItemInFolder(arq); else shell.openPath(pasta); },
     avisar: () => send('deck:album'),
   });
+  limpeza = criarLimpeza({
+    contas: () => config.accounts, diario: () => diario, recordes: () => recordes, capturas, album,
+    salvar: () => { diarioSujo = true; saveDiario(); saveRecordes(); avisarRecordes(); send('deck:captura', {}); },
+  });
   extensoes = criarExtensoes({ app, ipcMain, dialog, shell, session, Menu, BrowserWindow, WebContentsView, readJson, writeJson, pushState, account, contas: () => config.accounts, views, partitionOf, hostJogo: GAME_HOST, icone: fs.existsSync(ICON) ? ICON : undefined, janela: () => (win && !win.isDestroyed() ? win : null) });
   mini = criarMini({ BrowserWindow, screen, ipcMain, config: () => config, saveConfig, contas: contasDoMini, abrirConta: irParaConta, abrirApp: showWin, mudou: pushState, icone: fs.existsSync(ICON) ? ICON : undefined });
   celular = criarCelular({
     config: () => config, saveConfig, mudou: pushState, anotarErro, painel: painelDoCelular, resumo: resumoDoCelular, cacadas: cacadasDoCelular,
-    capturas: capturas.buscar, readJson, writeJson, notify, rotas: rotasDoCelular, trocar: trocarPeloCelular, soEmCasa: true,
+    capturas: capturas.buscar, quantas: (conta) => capturas.quantas({ conta }), zerar: zerarCapturas, readJson, writeJson, notify, rotas: rotasDoCelular, trocar: trocarPeloCelular, soEmCasa: true,
   });
   createWindow();
   celular.aplicar();

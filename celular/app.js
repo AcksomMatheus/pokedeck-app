@@ -34,7 +34,7 @@ async function pegar(rota, corpo, prazo = 12000) {
   ultimoOk = Date.now();
   return r.json();
 }
-function mostrarEntrada() { if ($('#rotas').open) $('#rotas').close(); if ($('#resumo').open) $('#resumo').close(); $('#abrindo').hidden = true; $('#app').hidden = true; $('#entrar').hidden = false; }
+function mostrarEntrada() { for (const d of document.querySelectorAll('dialog[open]')) d.close(); $('#abrindo').hidden = true; $('#app').hidden = true; $('#entrar').hidden = false; }
 function vivo(ruim) {
   const el = $('#vivo');
   el.classList.toggle('ruim', !!ruim);
@@ -167,6 +167,46 @@ async function carregarCapturas(mais) {
   $('#c-lista').innerHTML = lidas.map(linhaCaptura).join('') || '<p class="vazio">Nenhuma captura com esses filtros.</p>';
   $('#c-mais').hidden = d.pagina + 1 >= d.paginas;
 }
+
+// Zerar a lista: apaga no PC, que é onde ela fica.
+let zVez = 0, zTem = null;
+const zConta = () => $('#z-conta').value, zComuns = () => $('[name=z-oque]:checked').value === 'comuns';
+function zTexto() {
+  const n = zTem ? (zComuns() ? zTem.total - zTem.raras : zTem.total) : 0;
+  $('#z-sim').disabled = !n;
+  $('#z-sim').textContent = n ? `Apagar ${plural(n, 'captura', 'capturas')}` : zTem ? 'Nada pra apagar' : 'Contando...';
+}
+async function zContar() {
+  const vez = ++zVez;
+  zTem = null; $('#z-msg').textContent = ''; $('#z-tudo').textContent = $('#z-comuns').textContent = ''; zTexto();
+  try {
+    const r = await pegar(`/api/capturas/quantas?${new URLSearchParams({ conta: zConta() })}`);
+    if (vez !== zVez) return;
+    zTem = r;
+    $('#z-tudo').textContent = `${plural(r.total, 'captura', 'capturas')}${r.raras ? `, com ${plural(r.raras, 'rara', 'raras')} (shiny, S ou A)` : ''}`;
+    $('#z-comuns').textContent = `${plural(r.total - r.raras, 'captura', 'capturas')}. Shiny, S e A ficam`;
+    zTexto();
+  } catch (e) { if (vez === zVez && !(e instanceof Fora)) $('#z-msg').textContent = 'Não consegui falar com o PC.'; }
+}
+$('#c-zerar').addEventListener('click', () => {
+  $('#z-conta').innerHTML = '<option value="">Todas as contas, até as excluídas</option>' + contas.map((a) => `<option value="${esc(a.id)}">Só ${esc(a.nome)}</option>`).join('');
+  $('#z-conta').value = $('#c-conta').value;
+  $('[name=z-oque][value=tudo]').checked = true;
+  $('#zerar').showModal();
+  zContar();
+});
+$('#z-conta').addEventListener('change', zContar);
+for (const r of document.querySelectorAll('[name=z-oque]')) r.addEventListener('change', zTexto);
+$('#z-nao').addEventListener('click', () => $('#zerar').close());
+$('#z-sim').addEventListener('click', async () => {
+  $('#z-sim').disabled = true; $('#z-msg').textContent = '';
+  try {
+    const r = await pegar('/api/capturas/zerar', { conta: zConta(), manterRaras: zComuns() }, 30000);
+    if (!r.ok) { $('#z-msg').textContent = r.erro; zTexto(); return; }
+    $('#zerar').close();
+    tentar(() => carregarCapturas());
+  } catch (e) { if (!(e instanceof Fora)) { $('#z-msg').textContent = 'Não consegui confirmar com o PC. Feche e veja se a lista zerou.'; zTexto(); } }
+});
 
 // ---------- Trocar de rota ----------
 let trocaDe = null, rotas = [], escolhida = null, mapaAtual = '', filtro = '';

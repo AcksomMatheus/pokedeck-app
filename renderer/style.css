@@ -347,6 +347,19 @@ body.com-upd #pages { top: 44px; }
 .cap-tier.tB { background: rgba(95, 180, 255, .18); color: var(--accent); }
 .cap-tier.tC { background: rgba(69, 227, 155, .15); color: var(--ok); }
 .cap-shiny td { background: rgba(255, 226, 122, .06); }
+.saiu-aviso { margin-bottom: 14px; padding: 10px 14px; }
+.saiu-aviso[hidden] { display: none; }
+.saiu-aviso span { flex: 1; }
+#lp-dlg { width: min(540px, 92vw); max-height: 86vh; overflow: auto; padding: 20px 22px; color: var(--text); background: var(--s2); border: 1px solid var(--line-2); border-radius: var(--r); }
+#lp-dlg::backdrop { background: rgba(0, 0, 0, .6); }
+#lp-dlg h2 { margin: 0 0 12px; font-size: 18px; }
+#lp-dlg p { margin: 12px 0 0; }
+#lp-dlg select { width: 100%; margin-bottom: 8px; }
+#lp-dlg .row { justify-content: flex-end; margin-top: 18px; }
+.lp-op { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; cursor: pointer; }
+.lp-op input { margin: 3px 0 0; flex: none; width: 16px; height: 16px; accent-color: var(--brand); }
+.lp-op small { display: block; color: var(--muted); }
+.lp-lista { border-top: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); }
 .cap-pag { justify-content: center; margin-top: 12px; }
 .cap-pag[hidden], #mt-form [hidden] { display: none; }
 #mt-alvo { width: 170px; }

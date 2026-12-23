@@ -63,7 +63,7 @@ function conselho({ logado, local, xph, medido, chave, recordes }) {
   return { tipo: pct > 10 ? 'trocar' : 'ficar', pct, alvo };
 }
 
-// d: { config(), saveConfig(), mudou(), soEmCasa, anotarErro(n, e), readJson, writeJson, notify(t, b), painel(), resumo(dia), cacadas(), capturas(q), rotas(conta, mapa), trocar(conta, mapa, local), webpush() (opcional) }
+// d: { config(), saveConfig(), mudou(), soEmCasa, anotarErro(n, e), readJson, writeJson, notify(t, b), painel(), resumo(dia), cacadas(), capturas(q), quantas(conta), zerar(q), rotas(conta, mapa), trocar(conta, mapa, local), webpush() (opcional) }
 function criarCelular(d) {
   let servidor = null, estado = 'desligado', erro = null;
   const cfg = () => d.config().celular;
@@ -217,6 +217,7 @@ function criarCelular(d) {
         return responder(res, 200, await d.trocar(String(c.conta || '').slice(0, 20), String(c.mapa || '').slice(0, 80), String(c.local || '').slice(0, 80)));
       }
       if (rota === '/api/rotas') return cfg().trocar ? responder(res, 200, await d.rotas(String(c.conta || '').slice(0, 20), String(c.mapa || '').slice(0, 80))) : responder(res, 403, { erro: 'A troca pelo celular está desligada em Ajustes, no PC.' });
+      if (rota === '/api/capturas/zerar') return responder(res, 200, await d.zerar({ conta: String(c.conta || '').slice(0, 20), manterRaras: !!c.manterRaras }));
       if (rota === '/api/avisos') {
         if (!inscrever(c)) return responder(res, 400, { erro: 'Este navegador não serve pra receber avisos.' });
         return responder(res, 200, { ok: true, enviado: c.quieto ? 1 : await avisar('📱 Avisos ligados', 'Shiny, raro e conta que caiu chegam aqui.', 'teste', c.endpoint) });
@@ -244,6 +245,7 @@ function criarCelular(d) {
     if (rota === '/api/capturas') {
       return responder(res, 200, await d.capturas({ conta, dias: Math.max(0, Math.min(365, Number(p.get('dias')) | 0)), tier: String(p.get('tier') || '').slice(0, 1), shiny: p.get('shiny') === '1', busca: String(p.get('busca') || '').slice(0, 40), pagina: Number(p.get('pagina')) | 0 }));
     }
+    if (rota === '/api/capturas/quantas') return responder(res, 200, await d.quantas(conta));
     if (rota === '/api/avisos') return responder(res, 200, { chave: lerAvisos().chaves.publicKey });
     return responder(res, 404, { erro: 'Não existe.' });
   }

@@ -114,17 +114,18 @@ function criarCapturas({ pasta, nomeDaEspecie, account, anotarErro }) {
   async function contar(serve, desde) { return (await listar(serve, desde)).length; }
   async function listar(serve, desde) { return (await todas(desde)).filter((x) => x.t >= desde && serve(x)); }
 
-  // Troca o arquivo por outro com as linhas mudadas (por um .tmp, pra não corromper).
+  // Troca o arquivo por outro com as linhas mudadas (por um .tmp, pra não corromper). Devolve false se não deu.
   function reescrever(f, muda) {
     const alvo = path.join(pasta, f);
     try {
       const antes = lerLinhas(fs.readFileSync(alvo, 'utf8')), depois = antes.map(muda).filter(Boolean);
-      if (depois.length === antes.length && depois.every((x, i) => x === antes[i])) return;
+      if (depois.length === antes.length && depois.every((x, i) => x === antes[i])) return true;
       cache.delete(f);
-      if (!depois.length) { fs.unlinkSync(alvo); return; }
+      if (!depois.length) { fs.unlinkSync(alvo); return true; }
       fs.writeFileSync(alvo + '.tmp', depois.map((x) => JSON.stringify(x)).join('\n'));
       fs.renameSync(alvo + '.tmp', alvo);
-    } catch (e) { anotarErro(`capturas/${f}`, e); }
+      return true;
+    } catch (e) { anotarErro(`capturas/${f}`, e); return false; }
   }
   // Só os meses que já passaram inteiros do prazo: o mês do limite espera o próximo.
   function podar() {
@@ -137,6 +138,31 @@ function criarCapturas({ pasta, nomeDaEspecie, account, anotarErro }) {
     const novo = `x${Date.now()}`;
     for (const f of arquivos()) reescrever(f, (x) => (x.c === id ? { ...x, c: novo, n: nome } : x));
   }
-  return { guardar, salvar, buscar, contar, listar, podar, contaSaiu };
+  // ---------- Zerar a lista ----------
+  // q: { conta: id ou '' (todas, até as que já saíram), saiu: nome de uma conta que já saiu, manterRaras }
+  const escolhidas = (q) => (x) => (q.saiu ? !account(x.c) && nomeConta(x) === q.saiu : !q.conta || x.c === q.conta) && !(q.manterRaras && rara(x));
+  async function quantas(q = {}) {
+    const l = (await todas()).filter(escolhidas({ conta: q.conta }));
+    return { total: l.length, raras: l.filter(rara).length };
+  }
+  // Apaga de vez. Devolve quantas saíram, ou null se algum arquivo não deixou.
+  async function apagar(q = {}) {
+    salvar();
+    const sai = escolhidas(q);
+    let n = 0, ok = true;
+    fila = fila.filter((x) => !sai(x)); // só sobra algo aqui se a gravação falhou
+    for (const f of arquivos()) {
+      let k = 0;
+      if (reescrever(f, (x) => (sai(x) ? (k++, null) : x))) n += k; else ok = false;
+    }
+    return ok ? n : null;
+  }
+  // nome -> capturas guardadas de contas que não estão mais no app.
+  async function deQuemSaiu() {
+    const r = new Map();
+    for (const x of await todas()) if (!account(x.c)) r.set(nomeConta(x), (r.get(nomeConta(x)) || 0) + 1);
+    return r;
+  }
+  return { guardar, salvar, buscar, contar, listar, podar, contaSaiu, quantas, apagar, deQuemSaiu };
 }
 module.exports = { criarCapturas, TIERS };

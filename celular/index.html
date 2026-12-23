@@ -38,7 +38,7 @@
         <select id="c-tier" aria-label="Tier"><option value="">Todos os tiers</option><option value="C">C ou melhor</option><option value="B">B ou melhor</option><option value="A">A ou melhor</option><option value="S">Só S</option></select>
         <label class="marca"><input type="checkbox" id="c-shiny"><span>✦ Shiny</span></label>
       </div>
-      <div id="c-resumo"></div><div id="c-lista"></div>
+      <div id="c-resumo"></div><button class="btn fraco" id="c-zerar">Zerar a lista</button><div id="c-lista"></div>
       <button class="btn fraco" id="c-mais" hidden>Mostrar mais</button>
     </section>
   </main>
@@ -64,6 +64,15 @@
   <div id="d-dias"><button id="d-antes" aria-label="Dia anterior"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><b id="d-dia"></b><button id="d-depois" aria-label="Dia seguinte"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
   <div id="d-corpo"></div>
   <label id="d-aviso">Aviso com o resumo<select id="d-hora"><option value="-1">Desligado</option></select></label>
+</dialog>
+<dialog id="zerar" aria-labelledby="z-titulo">
+  <h2 id="z-titulo">Zerar a lista de capturas</h2>
+  <select id="z-conta" aria-label="De qual conta"></select>
+  <label class="z-op"><input type="radio" name="z-oque" value="tudo" checked><span>Apagar tudo<small id="z-tudo"></small></span></label>
+  <label class="z-op"><input type="radio" name="z-oque" value="comuns"><span>Apagar só as comuns<small id="z-comuns"></small></span></label>
+  <p id="z-nota">Vale pro histórico inteiro, no PC e no celular, e não dá pra desfazer. Recordes, metas, álbum, diário e Wrapped não mudam. O resumo do dia perde o número dessas capturas.</p>
+  <p id="z-msg" role="alert"></p>
+  <button class="btn" id="z-sim" disabled>Apagar</button><button class="btn fraco" id="z-nao">Cancelar</button>
 </dialog>
 <script src="/app.js"></script>
 </body>
