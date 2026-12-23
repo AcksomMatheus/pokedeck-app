@@ -17,27 +17,14 @@ function metaNumeros(m) {
   if (m.tipo !== 'nivel') return `${nf(m.feito)} de ${nf(m.alvo)}`;
   return m.feito ? `nível ${Math.floor(m.feito)} de ${m.alvo}` : `até o nível ${m.alvo}`;
 }
-const metaBarra = (m) => `<div class="bar meta-bar${m.cumprida ? ' ok' : ''}"><i style="width:${Math.floor(m.pct * 100)}%"></i></div>`;
 function desenharMetas() {
   const lista = (state.metas || []).slice().sort((a, b) => !!a.cumprida - !!b.cumprida || b.criada - a.criada);
-  $('#metas').innerHTML = lista.map((m) => {
-    const a = state.accounts.find((x) => x.id === m.conta);
-    return `<div class="card meta${m.cumprida ? ' ok' : ''}">
-      <div class="meta-top"><div class="grow"><small>${esc(a ? a.name : 'Todas as contas')}</small><b>${esc(m.descricao)}</b></div>
-        <button class="icon-btn" data-meta="${esc(m.id)}" title="Apagar esta meta">✕</button></div>
-      ${metaBarra(m)}
-      <div class="meta-pe"><b>${metaNumeros(m)}</b><span>${Math.floor(m.pct * 100)}%</span></div>
-      <div class="dim">${metaPrevisao(m)}</div>
-      ${m.periodo !== 'sempre' && m.vezes ? `<div class="dim">Já cumprida ${nf(m.vezes)}×</div>` : ''}
-    </div>`;
-  }).join('') || '<div class="empty">Nenhuma meta ainda. Crie a primeira aí em cima.</div>';
-  $('#metas').querySelectorAll('[data-meta]').forEach((b) => b.addEventListener('click', async () => {
-    if (!b.dataset.conf) { b.dataset.conf = '1'; b.textContent = '?'; b.title = 'Clique de novo para apagar'; metaConfirma = Date.now(); return; }
-    metaConfirma = 0;
-    state.metas = await window.deck.invoke('deck:meta:apagar', b.dataset.meta); desenharMetas();
-  }));
+  desenharTrilhas($('#metas'), lista, {
+    vazio: '<div class="empty">Nenhuma meta ainda. Crie a primeira aí em cima.</div>',
+    apagar: async (id) => { state.metas = await window.deck.invoke('deck:meta:apagar', id); desenharMetas(); },
+  });
+  inAnotar();
 }
-let metaConfirma = 0; // enquanto espera o segundo clique do ✕, não redesenha
 function metaCampos() {
   const t = $('#mt-tipo').value;
   document.querySelectorAll('#mt-form [data-so]').forEach((el) => { el.hidden = !el.dataset.so.split(' ').includes(t); });
@@ -57,7 +44,7 @@ function renderMetas() {
     metaEspecies = [];
     window.deck.invoke('deck:especies').then((l) => { metaEspecies = l || []; $('#mt-especies').innerHTML = metaEspecies.map((e) => `<option value="${esc(e[2])}"></option>`).join(''); });
   }
-  if (Date.now() - metaConfirma > 4000) desenharMetas();
+  desenharMetas();
 }
 $('#mt-tipo').addEventListener('change', metaCampos);
 $('#mt-form').addEventListener('submit', async (e) => {
@@ -74,4 +61,4 @@ $('#mt-form').addEventListener('submit', async (e) => {
   state.metas = r.metas; desenharMetas(); toast('Meta criada.');
 });
 // Aba aberta: os números andam junto com as leituras das contas.
-setInterval(async () => { if (page !== 'metas' || !state) return; state.metas = await window.deck.invoke('deck:metas'); if (page === 'metas' && Date.now() - metaConfirma > 4000) desenharMetas(); }, 5000);
+setInterval(async () => { if (page !== 'metas' || !state) return; state.metas = await window.deck.invoke('deck:metas'); if (page === 'metas') desenharMetas(); }, 5000);

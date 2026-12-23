@@ -397,7 +397,7 @@ function contasDoMini() {
     return { id: a.id, nome: a.name, cor, aviso, img: poke.img || (l && l.retrato) || '', nivel: (l && l.nivel) || null, local: (l && l.local) || '', xph: (l && (l.xphMedido || l.xphPainel)) || null, eta: (l && l.eta) || null, etaAprox: !!(l && l.etaAprox), shinys: shinysDaConta(a.id).hojePegos, skin: skinDaConta(a.id) };
   });
 }
-// O que o 📱 painel do celular mostra: os números do mini painel, o dia de cada conta e se vale trocar de caçada.
+// O que o Início e o 📱 painel do celular mostram: os números do mini painel, o dia de cada conta e se vale trocar de caçada.
 let capturasHoje = { em: 0, dia: '', n: {}, especies: [] };
 async function contarCapturasHoje() {
   const dia = diaDe(Date.now());
@@ -434,7 +434,7 @@ async function painelDoCelular() {
     especies, tipoDia,
     contas: contasDoMini().map((a) => {
       const l = leituras.get(a.id) || {}, e = dia[a.id] || {}, poke = l.pokemon || null, sp = especieDoPoke(poke);
-      return { ...a, xpPct: l.xpPct ?? null, hoje: { capturas: pegos[a.id] || 0, xp: e.xp || 0, ms: e.ms || 0 },
+      return { ...a, xpPct: l.xpPct ?? null, hoje: { capturas: pegos[a.id] || 0, xp: e.xp || 0, ms: e.ms || 0, niveis: e.niveis || 0 },
         poke: poke && { nome: poke.nome, nivel: poke.nivel || '', shiny: !!poke.shiny, sp: especieDaImagem(poke) },
         bonusDia: !!tipoDia && ((tipos.dados().especies.find((x) => x[0] === sp) || [])[3] || []).includes(tipoDia.tipo),
         selvagens: (l.selvagens || []).slice(0, 6).map((s) => ({ sp: porDex.get(s.dex), tipos: s.tipos })).filter((s) => s.sp),
@@ -1189,6 +1189,7 @@ function setupIpc() {
   ipcMain.handle('deck:saiu', () => limpeza.lista());
   ipcMain.handle('deck:saiu:apagar', (_e, chaves, comAlbum) => limpeza.apagar(Array.isArray(chaves) ? chaves : [], !!comAlbum));
   ipcMain.handle('deck:metas', () => metas.snapshot());
+  ipcMain.handle('deck:inicio', async () => ({ ...(await painelDoCelular()), metas: metas.snapshot() }));
   ipcMain.handle('deck:meta:criar', async (_e, d) => ({ ...(await metas.criar(d && typeof d === 'object' ? d : {})), metas: metas.snapshot() }));
   ipcMain.handle('deck:meta:apagar', (_e, id) => { metas.apagar(id); return metas.snapshot(); });
   ipcMain.handle('deck:especies', () => require('./especies.json'));
@@ -1428,7 +1429,7 @@ app.whenReady().then(() => {
   mini.aplicar();
   try { createTray(); } catch {}
   win.on('resize', layout);
-  for (const ev of ['show', 'hide', 'minimize', 'restore']) win.on(ev, aplicarFundoTodas);
+  for (const ev of ['show', 'hide', 'minimize', 'restore']) win.on(ev, () => { aplicarFundoTodas(); send('deck:janela', win.isVisible() && !win.isMinimized()); });
   const bomDiaJa = () => setTimeout(() => { try { verBomDia(); } catch {} }, 1500);
   for (const ev of ['focus', 'show', 'restore']) win.on(ev, bomDiaJa);
   for (const ev of ['resume', 'unlock-screen']) powerMonitor.on(ev, bomDiaJa);

@@ -6,6 +6,7 @@
   <title>PokeDeck</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="../celular/ficha.css">
+  <link rel="stylesheet" href="inicio.css">
 </head>
 <body>
   <nav id="rail">
@@ -29,18 +30,29 @@
   <div id="upd" class="upd" hidden></div>
   <main id="pages">
     <section class="page on" id="page-home">
-      <header class="page-head">
-        <div><h1>Suas contas</h1><p class="sub">Nível, ritmo e quanto falta pro próximo nível de cada conta, ao vivo.</p></div>
-        <div class="row">
+      <div class="in-hero" id="in-hero">
+        <i class="in-estrelas"></i><i class="in-astro"></i>
+        <i class="in-camada in-nuvens"></i><i class="in-camada in-serra"></i><i class="in-camada in-mata"></i><i class="in-camada in-chao"></i>
+        <div class="in-txt">
+          <h1 id="in-ola"></h1><p id="in-sub"></p>
+          <div class="in-total"><small>XP de hoje, todas as contas</small><b id="in-xp">0</b></div>
+          <div class="in-fichas"><span><b id="in-ritmo">0</b><small>XP/h agora</small></span><span><b id="in-pegos">0</b><small>capturas</small></span><span><b id="in-niveis">0</b><small>níveis</small></span><span><b id="in-shinys">0</b><small>✦ shinys</small></span></div>
+        </div>
+        <div class="row in-botoes">
           <button class="btn ghost" id="home-bomdia" title="Ver de novo o resumo de quando você esteve fora">☀ Bom dia</button>
           <button class="btn ghost" id="home-wrapped" title="O resumo da sua semana ou do seu mês">🎁 Wrapped</button>
           <button class="btn" id="home-add">+ Conta</button>
         </div>
-      </header>
+        <div class="in-fila"><button id="in-lider" title="Clique pra acelerar" hidden></button><div id="in-turma"></div></div>
+      </div>
       <div id="bomdia" class="card bomdia" hidden></div>
+      <div id="in-dia" class="in-dia" hidden></div>
+      <div class="in-cab"><h2>Metas</h2><span id="home-metas-sub"></span><button id="home-metas-ver" data-ir="metas"></button></div>
+      <div id="home-metas" class="trilhas"></div>
+      <div class="in-cab"><h2>Suas contas</h2></div>
       <div id="home-cards" class="cards"></div>
-      <h2 class="sec">Melhores locais pelo seu recorde</h2>
-      <div id="home-top" class="card list"></div>
+      <div class="in-cab"><h2>Melhores locais pelo seu recorde</h2></div>
+      <div id="home-top" class="card"></div>
     </section>
 
     <section class="page jogo" id="page-jogo">
@@ -92,7 +104,7 @@
         <select id="mt-periodo" title="Prazo" data-so="xp captura"><option value="sempre">Até conseguir</option><option value="dia">Por dia</option><option value="semana">Por semana</option></select>
         <button class="btn">Criar meta</button>
       </form>
-      <div id="metas" class="cards"></div>
+      <div id="metas" class="trilhas"></div>
     </section>
 
     <section class="page" id="page-diario">
@@ -204,6 +216,9 @@
         <p>A aba <b>Capturas</b> guarda cada pokémon que as suas contas capturam: nível, IV, tier, shiny, local, conta e hora. Dá pra buscar pelo nome, filtrar e ordenar clicando no título da coluna. O IV é a soma dos seis atributos (o máximo é 186); passe o mouse em cima pra ver cada um. Só entram as capturas feitas com o PokeDeck aberto. O botão <b>🗑 Zerar a lista</b> apaga as capturas de uma conta ou de todas, e dá pra manter shiny, Tier S e Tier A. Recordes, metas, álbum, diário e Wrapped não mudam.</p>
         <h3>Contas excluídas</h3>
         <p>Quando você remove uma conta, o histórico dela continua guardado e ela segue no Diário e no Wrapped. Pra apagar, marque a caixinha na hora de remover ou use <b>Ajustes › Contas excluídas</b>. Só aparecem ali contas que não estão mais no app.</p>
+        <h3>Início e tipo do dia</h3>
+        <p>No Início, a turma anda pela estrada enquanto alguma conta caça: na frente, a skin que a conta está usando (clique nela), depois o pokémon em campo de cada conta e os mais capturados de hoje. O céu muda com a hora. As metas viram trilhas, com o pokémon andando até a chegada.</p>
+        <p>O <b>tipo do dia</b> é um bônus do próprio jogo: os seus pokémon daquele tipo ganham mais XP por abate. O XP do treinador, o dano e a chance de captura não mudam. Ele troca todo dia à meia-noite de Brasília. O PokeDeck lê da tela do jogo, então aparece depois que uma conta entra.</p>
         <h3>Metas</h3>
         <p>Na aba <b>Metas</b> você cria metas de nível, de XP ou de capturas, pra uma conta ou pra todas, com prazo por dia, por semana ou até conseguir. A previsão usa o ritmo de agora e conta com a conta caçando sem parar. O jogo só mostra o XP do nível atual, então a previsão de vários níveis à frente é uma <b>estimativa</b>, que melhora conforme as contas sobem de nível. O PokeDeck avisa quando uma meta é cumprida.</p>
         <h3>Atalhos e janela solta</h3>
@@ -260,6 +275,7 @@
   <script src="capturas.js"></script>
   <script src="metas.js"></script>
   <script src="evolucao.js"></script>
+  <script src="inicio.js"></script>
   <script src="celular.js"></script>
   <script src="limpeza.js"></script>
 </body>

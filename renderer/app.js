@@ -130,59 +130,6 @@ function statusConta(l) {
   if (l.local) return ['ok', 'caçando'];
   return ['ok', 'no jogo'];
 }
-const taxa = (pegos, vistos) => vistos ? ` · ${Math.round((pegos / vistos) * 100)}%` : '';
-const vistoPego = (v, p) => `${nf(v)} visto${v === 1 ? '' : 's'} · ${nf(p)} pego${p === 1 ? '' : 's'}`;
-function linhaShiny(a) {
-  const s = a.shinys || {};
-  const tem = s.hojeVistos || s.hojePegos;
-  const dica = `Shinys que apareceram pra esta conta (pela aba Sistema do chat) e os que ela capturou.\nHoje: ${vistoPego(s.hojeVistos || 0, s.hojePegos || 0)}${taxa(s.hojePegos, s.hojeVistos)}\nEsta semana: ${vistoPego(s.semanaVistos || 0, s.semanaPegos || 0)}${taxa(s.semanaPegos, s.semanaVistos)}`;
-  return `<div class="shiny-line${s.hojePegos ? ' pegou' : ''}" title="${esc(dica)}">✦ hoje: ${vistoPego(s.hojeVistos || 0, s.hojePegos || 0)}<span class="dim"> · semana: ${nf(s.semanaPegos || 0)} de ${nf(s.semanaVistos || 0)}</span></div>`;
-}
-function metasDaConta(a) {
-  const l = (state.metas || []).filter((m) => m.conta === a.id && !m.cumprida);
-  if (!l.length || typeof metaBarra !== 'function') return '';
-  return `<div class="meta-line">${l.slice(0, 2).map((m) => `<div class="meta-l"><span>🏁 ${esc(m.descricao)}</span><b>${Math.floor(m.pct * 100)}%</b></div>${metaBarra(m)}`).join('')}${l.length > 2 ? `<small class="dim">e mais ${l.length - 2}, na aba Metas</small>` : ''}</div>`;
-}
-function cardConta(a) {
-  const l = a.leitura || {};
-  const [cls, txt] = statusConta(a.leitura);
-  const rec = l.local ? recordes[`${a.id}|${chave(l.local)}`] : null;
-  const xph = l.xphMedido || l.xphPainel;
-  let recHtml = '';
-  if (rec) {
-    const bate = l.xphPainel && l.sessaoMin >= 5 && l.xphPainel >= rec.xph;
-    recHtml = `<div class="rec-line${bate ? ' bate' : ''}">🏆 Recorde aqui: ${nf(rec.xph)} XP/h com ${esc(rec.pokemon)}${bate ? ' · você está no recorde!' : l.xphPainel ? ` · agora ${Math.round((l.xphPainel / rec.xph) * 100)}%` : ''}</div>`;
-  }
-  return `<div class="card acc" data-id="${esc(a.id)}">
-    <div class="acc-head">
-      ${imgOk(l.retrato) ? `<img src="${esc(l.retrato)}" alt="">` : '<span class="ph"></span>'}
-      <div class="grow"><div class="acc-name">${esc(a.name)}</div><div class="acc-sub">${l.nivel ? `Nível ${esc(l.nivel)}` : 'Nível —'}${a.logadoDesde ? ` · logada há ${fmtHoras(Date.now() - a.logadoDesde)}` : ''}${a.memMb ? ` · <span class="mem${memAlta(a.memMb) ? ' alta' : ''}">${fmtMem(a.memMb)}</span>` : ''}${a.limpando ? ' · 🧹 limpando' : ''}</div></div>
-      <button class="icon-btn estrela${state.principal === a.id ? ' on' : ''}" data-star="${esc(a.id)}" title="${state.principal === a.id ? 'Conta principal (clique para desmarcar)' : 'Marcar como conta principal'}">${state.principal === a.id ? '★' : '☆'}</button>
-      <span class="pill ${cls}">${esc(txt)}</span>
-    </div>
-    <div class="acc-eta"><b>${l.eta ? `${l.etaAprox ? '~' : ''}${esc(l.eta)}` : '—'}</b><span class="dim">${l.etaHora ? `pro próximo nível · ${esc(l.etaHora)}` : l.logado ? 'medindo o ritmo...' : ''}</span></div>
-    <div class="acc-grid">
-      <div><small>XP/h</small>${nf(xph)}${l.xphMedido ? '' : l.xphPainel ? ' <span class="dim">(painel)</span>' : ''}</div>
-      <div><small>Faltam</small>${nf(l.xpFaltam)} XP</div>
-      <div><small>Local</small>${esc(l.local || '—')}</div>
-      <div><small>Em campo</small>${l.pokemon ? `<span class="acc-poke">${imgOk(l.pokemon.img) ? `<img src="${esc(l.pokemon.img)}" alt="">` : ''}${l.pokemon.shiny ? '✦ ' : ''}${esc(l.pokemon.nome)} ${esc(l.pokemon.nivel || '')}</span>` : '—'}</div>
-    </div>
-    ${linhaShiny(a)}
-    ${recHtml}
-    ${metasDaConta(a)}
-  </div>`;
-}
-function renderHome() {
-  const box = $('#home-cards');
-  box.innerHTML = state.accounts.map(cardConta).join('') || '<div class="empty">Nenhuma conta. Clique em + Conta.</div>';
-  box.querySelectorAll('.acc').forEach((el) => el.addEventListener('click', async () => { await act('deck:select', el.dataset.id); irPara('jogo'); }));
-  box.querySelectorAll('[data-star]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); act('deck:principal', b.dataset.star); }));
-  $('#home-add').disabled = state.accounts.length >= state.max;
-  const top = Object.values(recordes).sort((a, b) => b.xph - a.xph).slice(0, 5);
-  $('#home-top').innerHTML = top.length
-    ? top.map((r, i) => `<div class="item"><span class="rank">${i + 1}</span>${imgOk(r.img) ? `<img src="${esc(r.img)}" alt="">` : ''}<div class="grow"><b>${esc(r.local)}</b><small>${r.shiny ? '✦ ' : ''}${esc(r.pokemon)} ${esc(r.nivel || '')}${nomeConta(r) ? ` · ${esc(nomeConta(r))}` : ''}</small></div><b style="color:var(--brand-2)">${nf(r.xph)} XP/h</b></div>`).join('')
-    : '<div class="empty">Ainda sem recordes. Cace 1 hora num local com o mesmo pokémon que ele aparece aqui.</div>';
-}
 $('#home-add').addEventListener('click', async () => { await act('deck:add'); irPara('jogo'); });
 
 // ---------- Jogar ----------
@@ -660,7 +607,7 @@ function renderAjustes() {
 function render() {
   if (!state) return;
   $('#nav-mini').classList.toggle('ligado', state.mini.ativo);
-  if (page === 'home') renderHome();
+  if (page === 'home' && typeof renderHome === 'function') renderHome();
   if (page === 'jogo') { renderTabs(); renderToolbar(); renderGrade(); requestAnimationFrame(syncView); }
   if (page === 'recordes') renderRecordes();
   if (page === 'capturas') renderCapturas();
@@ -676,7 +623,7 @@ function render() {
 // Leituras chegam a cada 5 s: redesenha só o que mostra números (sem mexer em campo sendo editado).
 function renderVivo() {
   if (!state) return;
-  if (page === 'home') renderHome();
+  if (page === 'home' && typeof renderHome === 'function') renderHome();
   if (page === 'jogo') { renderTabs(); if (!$('#tb-nome')) renderToolbar(); if (emGrade()) renderGrade(); }
   if (page === 'tipos' && typeof renderTipos === 'function') renderTipos();
   { const b = $('#tb-reload'), a = state.accounts.find((x) => x.id === state.selected); if (b && a) b.textContent = a.carregando ? '⟳ Recarregando...' : '⟳ Recarregar'; const c = $('#tb-limpar'); if (c && a) c.textContent = a.limpando === 'agora' ? '🧹 Limpando...' : a.limpando === 'fila' ? '🧹 Na fila' : '🧹 Limpar memória' + (a.memMb ? ` (${fmtMem(a.memMb)})` : ''); if (c && a) c.classList.toggle('alta', !!(a.memMb && memAlta(a.memMb))); }

@@ -9,7 +9,7 @@ Pegue o **PokeDeck-Setup.exe** na [última versão](https://github.com/AcksomMat
 ## Recursos
 
 - **Contas:** até 4 contas, cada uma com o login separado (guardado só neste PC). Todas continuam caçando mesmo quando você está vendo outra ou com o app na bandeja.
-- **Início:** um cartão por conta com nível, XP/h, XP que falta, tempo e horário do próximo nível, local da caçada e pokémon em campo. Mostra também se você está batendo o recorde daquele local.
+- **Início:** um cartão por conta com nível, XP/h, XP que falta, tempo e horário do próximo nível, local da caçada e pokémon em campo. Mostra também se você está batendo o recorde daquele local. No alto, a sua equipe anda na estrada com a skin que você está usando (skin de fundador ganha brilho dourado), e a faixa do tipo do dia mostra o bônus e quanto falta pra virar. As metas viram trilhas, com o pokémon correndo até a bandeira.
 - **Tempo pro próximo nível:** aparece no HUD do treinador dentro do jogo (⏱), nas abas e no Início.
 - **Recordes de XP/h:** a maior média de XP/h numa hora inteira caçando num local com o mesmo pokémon em campo. Cada conta tem os seus. Aparece nos cartões da lista de caçadas, no painel da sessão e na aba Recordes (filtro por conta, busca, ordenação, exportar e importar).
 - **Capturas:** o histórico de cada captura das suas contas, com nível, IV, tier, shiny, local, conta e hora, busca, filtros e ordem. As comuns ficam 90 dias; shiny, Tier S e Tier A, para sempre (pasta `capturas/` dos dados do app). Clicar numa captura abre a ficha do pokémon, no estilo da tela do jogo: a nota, a raridade, os seis IVs, o lugar dela entre as suas da mesma espécie e, nas capturas a partir da 0.9.6, a bola e a chance.
