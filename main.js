@@ -384,6 +384,24 @@ function skinDaConta(id) {
   const f = l.fundador, fundador = f && /^\w{1,8}$/.test(f.numero) ? { numero: f.numero, faixa: ['ex', 'legend', 'gold', 'silver'].includes(f.faixa) ? f.faixa : 'bronze' } : null;
   return { img: l.skin, nome: bonito(k > 0 ? nome.slice(0, k) : nome), estacao: k > 0 ? bonito(nome.slice(k + 1)) : '', exclusiva, fundador };
 }
+// O bonequinho andando da skin em uso, pra caçada de mentirinha do 📱. É montado na página do jogo, com as figuras que o
+// jogo já baixou, uma vez por skin. Se o jogo mudar e não der certo, o celular usa a figura parada.
+const montarBonequinho = require('./game/bonequinho'), bonequinhos = new Map(), tentouBonequinho = new Map();
+let passosPoke = {};
+async function verBonequinho(id) {
+  const s = skinDaConta(id), l = leituras.get(id), v = views.get(id);
+  if (!s || !l.logado || !v || bonequinhos.has(s.img)) return;
+  const antes = tentouBonequinho.get(s.img) || { n: 0, em: 0 };
+  if (antes.n >= 3 || Date.now() - antes.em < 60000) return;
+  tentouBonequinho.set(s.img, { n: antes.n + 1, em: Date.now() });
+  try {
+    const r = await v.webContents.executeJavaScript(`(${montarBonequinho})(${JSON.stringify(s.img)})`);
+    if (!r || typeof r.folha !== 'string' || r.folha.length > 200000 || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(r.folha) || !Number.isInteger(r.quadros) || r.quadros < 1 || r.quadros > 9) return;
+    bonequinhos.set(s.img, { folha: r.folha, quadros: r.quadros });
+    passosPoke = Object.fromEntries(Object.entries(r.passos || {}).filter(([sp, n]) => /^[a-z0-9_-]{1,40}$/.test(sp) && Number.isInteger(n) && n > 0 && n <= 40).slice(0, 2000));
+  } catch {}
+}
+const bonequinhoDaConta = (id) => { const s = skinDaConta(id); return (s && bonequinhos.get(s.img)) || { folha: null }; };
 function contasDoMini() {
   return config.accounts.map((a) => {
     const l = leituras.get(a.id), poke = (l && l.pokemon) || {};
@@ -398,13 +416,13 @@ function contasDoMini() {
   });
 }
 // O que o Início e o 📱 painel do celular mostram: os números do mini painel, o dia de cada conta e se vale trocar de caçada.
-let capturasHoje = { em: 0, dia: '', n: {}, especies: [] };
+let capturasHoje = { em: 0, dia: '', n: {} };
 async function contarCapturasHoje() {
   const dia = diaDe(Date.now());
   if (capturasHoje.dia === dia && Date.now() - capturasHoje.em < 20000) return capturasHoje;
-  const n = {}, sp = {};
-  for (const x of await capturas.listar((c) => account(c.c), new Date().setHours(0, 0, 0, 0))) { n[x.c] = (n[x.c] || 0) + 1; sp[x.sp] = (sp[x.sp] || 0) + 1; }
-  capturasHoje = { em: Date.now(), dia, n, especies: Object.keys(sp).sort((a, b) => sp[b] - sp[a]).slice(0, 8) };
+  const n = {};
+  for (const x of await capturas.listar((c) => account(c.c), new Date().setHours(0, 0, 0, 0))) n[x.c] = (n[x.c] || 0) + 1;
+  capturasHoje = { em: Date.now(), dia, n };
   return capturasHoje;
 }
 // A espécie do pokémon em campo, pra página usar a figura animada do jogo. Com skin não: a figura animada é da normal.
@@ -427,19 +445,21 @@ function tipoDoDia() {
   return pct > 0 && pct <= 1000 ? { tipo: t.id, nome: t.nome, cor: t.cor, icone: t.jogo, pct, bonus: `+${pct}% de XP`, ate: virada + DIA } : null;
 }
 async function painelDoCelular() {
-  const { n: pegos, especies } = await contarCapturasHoje(), dia = diario.dias[diaDe(Date.now())] || {};
+  const { n: pegos } = await contarCapturasHoje(), dia = diario.dias[diaDe(Date.now())] || {};
   const porDex = new Map(tipos.dados().especies.map((e) => [e[1], e[0]]));
   const tipoDia = tipoDoDia();
+  const contas = contasDoMini().map((a) => {
+    const l = leituras.get(a.id) || {}, e = dia[a.id] || {}, poke = l.pokemon || null, sp = especieDoPoke(poke);
+    return { ...a, skin: a.skin && { ...a.skin, anda: bonequinhos.has(a.skin.img) }, xpPct: l.xpPct ?? null, hoje: { capturas: pegos[a.id] || 0, xp: e.xp || 0, ms: e.ms || 0, niveis: e.niveis || 0 },
+      poke: poke && { nome: poke.nome, nivel: poke.nivel || '', shiny: !!poke.shiny, sp: especieDaImagem(poke), anda: sp, q: passosPoke[sp] || 0 },
+      bonusDia: !!tipoDia && ((tipos.dados().especies.find((x) => x[0] === sp) || [])[3] || []).includes(tipoDia.tipo),
+      selvagens: (a.local ? l.selvagens || [] : []).filter((s) => s.agora !== false).slice(0, 6).map((s) => ({ sp: porDex.get(s.dex), tipos: s.tipos, q: passosPoke[porDex.get(s.dex)] || 0 })).filter((s) => s.sp),
+      conselho: conselho({ logado: !!l.logado && !a.aviso, local: a.local, xph: a.xph, medido: !!l.xphMedido, chave: chaveLocal(a.local), recordes: recordesDa(a.id) }) };
+  });
+  // Quem desfila no Início e no 📱: só os selvagens das caçadas em que as contas estão agora.
+  const especies = [...new Set([0, 1, 2, 3, 4, 5].flatMap((i) => contas.map((a) => a.selvagens[i] && a.selvagens[i].sp)).filter(Boolean))].slice(0, 8);
   return {
-    especies, tipoDia,
-    contas: contasDoMini().map((a) => {
-      const l = leituras.get(a.id) || {}, e = dia[a.id] || {}, poke = l.pokemon || null, sp = especieDoPoke(poke);
-      return { ...a, xpPct: l.xpPct ?? null, hoje: { capturas: pegos[a.id] || 0, xp: e.xp || 0, ms: e.ms || 0, niveis: e.niveis || 0 },
-        poke: poke && { nome: poke.nome, nivel: poke.nivel || '', shiny: !!poke.shiny, sp: especieDaImagem(poke) },
-        bonusDia: !!tipoDia && ((tipos.dados().especies.find((x) => x[0] === sp) || [])[3] || []).includes(tipoDia.tipo),
-        selvagens: (l.selvagens || []).slice(0, 6).map((s) => ({ sp: porDex.get(s.dex), tipos: s.tipos })).filter((s) => s.sp),
-        conselho: conselho({ logado: !!l.logado && !a.aviso, local: a.local, xph: a.xph, medido: !!l.xphMedido, chave: chaveLocal(a.local), recordes: recordesDa(a.id) }) };
-    }),
+    especies, tipoDia, contas,
     metas: metas.snapshot().map((m) => ({ descricao: m.descricao, pct: m.pct, cumprida: !!m.cumprida, conta: (account(m.conta) || {}).name || '' })),
   };
 }
@@ -1169,7 +1189,7 @@ async function copiarImagem(img) {
 function setupIpc() {
   // Vindos das páginas do jogo
   ipcMain.on('game:otim', (e) => { const a = account(idOfSender(e.sender)); e.returnValue = !!a && !!a.otim; }); // síncrono: tem que chegar antes de o jogo abrir
-  ipcMain.on('game:leitura', (e, l) => { const id = idOfSender(e.sender); if (id) onLeitura(id, l); });
+  ipcMain.on('game:leitura', (e, l) => { const id = idOfSender(e.sender); if (id) { onLeitura(id, l); verBonequinho(id); } });
   ipcMain.on('game:resposta', (e, n, r) => { const p = pedidos.get(n); if (p && p.id === idOfSender(e.sender)) p.fim(r); });
   ipcMain.on('game:recorde', (e, r) => { const id = idOfSender(e.sender); if (id) onRecorde(id, r); });
   ipcMain.handle('game:recordes', (e) => { const id = idOfSender(e.sender); return id ? recordesDa(id) : {}; });
@@ -1420,7 +1440,7 @@ app.whenReady().then(() => {
   extensoes = criarExtensoes({ app, ipcMain, dialog, shell, session, Menu, BrowserWindow, WebContentsView, readJson, writeJson, pushState, account, contas: () => config.accounts, views, partitionOf, hostJogo: GAME_HOST, icone: fs.existsSync(ICON) ? ICON : undefined, janela: () => (win && !win.isDestroyed() ? win : null) });
   mini = criarMini({ BrowserWindow, screen, ipcMain, config: () => config, saveConfig, contas: contasDoMini, abrirConta: irParaConta, abrirApp: showWin, mudou: pushState, icone: fs.existsSync(ICON) ? ICON : undefined });
   celular = criarCelular({
-    config: () => config, saveConfig, mudou: pushState, anotarErro, painel: painelDoCelular, resumo: resumoDoCelular, cacadas: cacadasDoCelular,
+    config: () => config, saveConfig, mudou: pushState, anotarErro, painel: painelDoCelular, bonequinho: bonequinhoDaConta, resumo: resumoDoCelular, cacadas: cacadasDoCelular,
     capturas: capturas.buscar, ficha: fichaDaCaptura, quantas: (conta) => capturas.quantas({ conta }), zerar: zerarCapturas, readJson, writeJson, notify, rotas: rotasDoCelular, trocar: trocarPeloCelular, soEmCasa: true,
   });
   createWindow();

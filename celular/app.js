@@ -2,6 +2,9 @@
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const saudacao = () => { const h = new Date().getHours(); return h < 5 ? 'Boa madrugada' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'; };
+// Com o zoom de página do Safari ligado, a tela fica com mais (ou menos) pixels do que o iPhone tem: o style.css usa essa conta.
+function medirZoom() { const w = innerWidth > innerHeight ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height); document.documentElement.style.setProperty('--zoom', navigator.standalone && w ? Math.max(1, innerWidth / w).toFixed(3) : 1); }
+medirZoom(); addEventListener('resize', medirZoom);
 const TITULOS = { agora: 'Agora', cacadas: 'Caçadas', capturas: 'Capturas' };
 const n0 = (n) => Math.round(n).toLocaleString('pt-BR');
 const plural = (n, um, varios) => `${n0(n)} ${n === 1 ? um : varios}`;
@@ -136,15 +139,31 @@ const classeDaSkin = (s) => (s.fundador ? `f-${esc(s.fundador.faixa)}` : 'f-comu
 function vitrine(a) {
   const s = a.skin;
   if (!s || !SKIN.test(s.img)) return '';
-  return `<button class="vitrine ${classeDaSkin(s)}" data-skin="${esc(a.id)}" aria-haspopup="dialog"><i class="v-raios"></i><i class="v-chao"></i>${figuraDaSkin(s)}${brilhos(s.fundador ? 6 : 3)}
+  return `<button class="vitrine ${classeDaSkin(s)}" data-skin="${esc(a.id)}" aria-haspopup="dialog"><canvas class="v-cacada" aria-hidden="true"></canvas><i class="v-raios"></i>${figuraDaSkin(s)}${brilhos(s.fundador ? 6 : 3)}
     <span class="v-texto"><small>${s.exclusiva ? 'Skin única, em uso' : 'Skin em uso'}</small><b>${esc(s.nome)}</b>${s.fundador ? `<em>Fundador #${esc(s.fundador.numero)}</em>` : s.estacao ? `<em>${esc(s.estacao)}</em>` : ''}</span></button>`;
+}
+// A caçada de mentirinha: a skin em uso anda com o pokémon em campo e encontra os selvagens do local.
+const CHAO = { cave: 'caverna', building: 'predio', water: 'areia', underwater: 'areia', sand: 'areia' };
+const chaoDe = (local, tipo) => { const f = FUNDOS.find(([re]) => re.test(local || '')); return f ? CHAO[f[1]] || 'grama' : tipo === 'pedra' || tipo === 'terrestre' || tipo === 'fogo' ? 'montanha' : 'grama'; };
+const folhas = new Map();
+function animarCacada(tela, a) {
+  const s = a.skin, tipo = a.selvagens[0] && a.selvagens[0].tipos[0];
+  if (s.anda && !folhas.has(s.img)) {
+    folhas.set(s.img, null);
+    pegar(`/api/bonequinho?conta=${encodeURIComponent(a.id)}`).then((r) => { if (r.folha) folhas.set(s.img, r); else folhas.delete(s.img); }).catch(() => folhas.delete(s.img)).then(() => { const x = skins.get(a.id); if (x && x.skin && tela.isConnected) animarCacada(tela, x); });
+  }
+  Cacada.mostrar(tela, {
+    local: a.local || '', chao: chaoDe(a.local, tipo), noite: noite(), parada: a.cor === 'bad' || !a.local,
+    ...(folhas.get(s.img) || { folha: '', quadros: 0 }), img: s.img, fundador: !!s.fundador, luz: s.fundador && s.fundador.faixa === 'silver' ? '#eef3ff' : s.fundador && s.fundador.faixa === 'bronze' ? '#ffbd85' : '#ffe27a',
+    meu: a.poke && a.poke.anda ? { sp: a.poke.anda, q: a.poke.q } : null, eles: a.selvagens.map((x) => ({ sp: x.sp, q: x.q })),
+  });
 }
 function abrirSkin(a) {
   const s = a.skin, d = $('#skin');
   d.className = classeDaSkin(s);
   d.innerHTML = `<button class="fechar" aria-label="Fechar">✕</button><i class="v-raios"></i><button class="v-palco" aria-label="Animar a skin"><i class="v-anel"></i><i class="v-chao"></i>${figuraDaSkin(s)}${brilhos(s.fundador ? 6 : 3)}</button>
     <div class="v-nome">${s.fundador ? `<em>#${esc(s.fundador.numero)}</em>` : ''}<h2>${esc(a.nome)}</h2><p>${s.fundador ? FAIXAS[s.fundador.faixa] : 'Treinador'}</p><small>${s.exclusiva ? 'Skin única' : 'Skin'}: ${esc(s.nome)}${s.estacao ? `, ${esc(s.estacao)}` : ''}</small></div>`;
-  d.showModal();
+  d.showModal(); d.focus();
 }
 $('#skin').addEventListener('click', (e) => {
   const d = $('#skin'), palco = e.target.closest('.v-palco');
@@ -175,11 +194,13 @@ function desenharAgora(d) {
     let el = [...box.children].find((x) => x.dataset.conta === a.id);
     if (!el) {
       el = document.createElement('article'); el.className = 'conta'; el.dataset.conta = a.id;
-      el.innerHTML = '<div class="palco"></div><div class="exp"></div><div class="v-lugar"></div><div class="dados"><div class="xph"><span class="num"><span class="n">–</span><small>XP/h</small></span><small class="eta"></small></div><div class="resto"></div></div>';
+      el.innerHTML = '<div class="palco"></div><div class="exp"></div><div class="dados"><div class="xph"><span class="num"><span class="n">–</span><small>XP/h</small></span><small class="eta"></small></div><div class="resto"></div><div class="v-lugar"></div><div class="acao"></div></div>';
     }
     if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
     por(el.querySelector('.palco'), cenaDaConta(a));
     por(el.querySelector('.v-lugar'), vitrine(a));
+    const tela = el.querySelector('.v-cacada');
+    if (tela) animarCacada(tela, a);
     const exp = el.querySelector('.exp'), pct = Math.max(0, Math.min(100, a.xpPct));
     exp.hidden = !Number.isFinite(a.xpPct);
     if (!exp.firstChild) exp.innerHTML = '<b>EXP</b><div class="barra"><i></i></div><small></small>';
@@ -188,8 +209,8 @@ function desenharAgora(d) {
     contarAte(el.querySelector('.n'), a.xph || 0);
     el.querySelector('.eta').textContent = a.eta ? `próximo nível em ${a.etaAprox ? '~' : ''}${a.eta}` : '';
     por(el.querySelector('.resto'), `${conselho(a)}
-    <div class="numeros"><div><b>${n0(a.hoje.capturas)}</b><small>capturas</small></div><div><b class="${a.shinys ? 'shiny' : ''}">✦ ${n0(a.shinys)}</b><small>shinys</small></div><div><b>${curto(a.hoje.xp)}</b><small>XP hoje</small></div><div><b>${horas(a.hoje.ms)}</b><small>jogadas</small></div></div>
-    ${botaoTrocar(a)}`);
+    <div class="numeros"><div><b>${n0(a.hoje.capturas)}</b><small>capturas</small></div><div><b class="${a.shinys ? 'shiny' : ''}">✦ ${n0(a.shinys)}</b><small>shinys</small></div><div><b>${curto(a.hoje.xp)}</b><small>XP hoje</small></div><div><b>${horas(a.hoje.ms)}</b><small>jogadas</small></div></div>`);
+    por(el.querySelector('.acao'), botaoTrocar(a));
   });
   $('#metas').innerHTML = (d.metas.length ? `<h2>Metas</h2>${d.metas.map((m) => `<div class="meta${m.cumprida ? ' feita' : ''}"><b>${esc(m.descricao)}</b><small> ${m.cumprida ? 'cumprida' : `${Math.floor(m.pct * 100)}%`}${m.conta ? ` · ${esc(m.conta)}` : ''}</small><div class="barra"><i style="width:${Math.round(m.pct * 100)}%"></i></div></div>`).join('')}` : '');
 }

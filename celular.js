@@ -23,6 +23,7 @@ const ESTATICOS = {
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/ficha.js': ['ficha.js', 'text/javascript; charset=utf-8'],
   '/ficha.css': ['ficha.css', 'text/css; charset=utf-8'],
+  '/cacada.js': ['cacada.js', 'text/javascript; charset=utf-8'],
   '/app.webmanifest': ['app.webmanifest', 'application/manifest+json'],
   '/icone.png': [path.join('..', 'build', 'icon.png'), 'image/png'],
   '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
@@ -65,7 +66,7 @@ function conselho({ logado, local, xph, medido, chave, recordes }) {
   return { tipo: pct > 10 ? 'trocar' : 'ficar', pct, alvo };
 }
 
-// d: { config(), saveConfig(), mudou(), soEmCasa, anotarErro(n, e), readJson, writeJson, notify(t, b), painel(), resumo(dia), cacadas(), capturas(q), quantas(conta), zerar(q), rotas(conta, mapa), trocar(conta, mapa, local), webpush() (opcional) }
+// d: { config(), saveConfig(), mudou(), soEmCasa, anotarErro(n, e), readJson, writeJson, notify(t, b), painel(), bonequinho(conta), resumo(dia), cacadas(), capturas(q), quantas(conta), zerar(q), rotas(conta, mapa), trocar(conta, mapa, local), webpush() (opcional) }
 function criarCelular(d) {
   let servidor = null, estado = 'desligado', erro = null;
   const cfg = () => d.config().celular;
@@ -243,6 +244,7 @@ function criarCelular(d) {
     const p = url.searchParams, conta = String(p.get('conta') || '').slice(0, 20);
     if (rota === '/api/painel') return responder(res, 200, { ...(await d.painel()), trocar: cfg().trocar, avisos: comAvisos, termos: !!d.soEmCasa });
     if (rota === '/api/resumo') return responder(res, 200, { ...(await d.resumo(String(p.get('dia') || '').slice(0, 10))), aviso: comAvisos ? cfg().resumo : null });
+    if (rota === '/api/bonequinho') return responder(res, 200, d.bonequinho(conta));
     if (rota === '/api/cacadas') return responder(res, 200, { trocar: cfg().trocar, contas: await d.cacadas() });
     if (rota === '/api/capturas') {
       return responder(res, 200, await d.capturas({ conta, dias: Math.max(0, Math.min(365, Number(p.get('dias')) | 0)), tier: String(p.get('tier') || '').slice(0, 1), shiny: p.get('shiny') === '1', busca: String(p.get('busca') || '').slice(0, 40), pagina: Number(p.get('pagina')) | 0 }));

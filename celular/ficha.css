@@ -1,10 +1,13 @@
 /* A ficha do pokémon (ficha.js), igual no PC e no celular. */
-#ficha { --fD: #9aa0b5; --fC: #45e39b; --fB: #5fb4ff; --fA: #c79bff; --fS: #ffcb3d; position: fixed; inset: 0; width: min(100%, 640px); height: 94dvh; max-width: none; max-height: none; margin: auto auto 0; padding: 0; overflow: hidden auto; overscroll-behavior: contain; border: 0; border-radius: 24px 24px 0 0; background: #131628; color: #eef0f7; }
+#ficha { --fD: #9aa0b5; --fC: #45e39b; --fB: #5fb4ff; --fA: #c79bff; --fS: #ffcb3d; position: fixed; inset: 0; width: min(100%, 640px); height: min(94dvh, 100dvh - var(--topo, 0px)); max-width: none; max-height: none; margin: auto auto 0; padding: 0; overflow: hidden auto; overscroll-behavior: contain; border: 0; border-radius: 24px 24px 0 0; background: #131628; color: #eef0f7; }
 #ficha::backdrop { background: rgba(6,7,15,.72); }
+#ficha:focus { outline: 0; }
 #ficha[open] { animation: f-subir .32s cubic-bezier(.2,.9,.3,1); }
 #ficha button { cursor: pointer; color: inherit; }
 #ficha img { image-rendering: pixelated; }
-.f-fechar { position: fixed; z-index: 5; top: calc(6dvh + 12px); right: max(12px, calc(50vw - 308px)); width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgba(9,11,24,.6); font-size: 17px; }
+/* Preso no topo da ficha enquanto ela rola. Com position: fixed, o iPhone punha o botão no lugar errado e o toque não pegava. */
+.f-x { position: sticky; z-index: 5; top: 12px; height: 0; padding-right: 12px; text-align: right; }
+.f-fechar { margin-top: 12px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgba(9,11,24,.6); font-size: 17px; }
 .f-palco { --cor: var(--fD); position: relative; height: 290px; overflow: hidden; background: radial-gradient(circle at 50% 62%, color-mix(in srgb, var(--c1) 78%, #fff) 0, var(--c1) 26%, color-mix(in srgb, var(--c2) 55%, #14162c) 68%, #14162c); }
 .f-palco.tC { --cor: var(--fC); } .f-palco.tB { --cor: var(--fB); } .f-palco.tA { --cor: var(--fA); } .f-palco.tS { --cor: var(--fS); }
 .f-palco::after { content: ""; position: absolute; inset: auto 0 0; height: 70px; background: linear-gradient(transparent, #131628); pointer-events: none; }
@@ -58,7 +61,7 @@
 .f-sem { margin: 20px 0 0; padding: 14px; border-radius: 14px; background: #1c2039; color: #c3c8da; } .f-sem.so { margin: 76px 20px 20px; text-align: center; }
 @media (min-width: 900px) {
   #ficha { width: 860px; height: fit-content; max-height: 92dvh; margin: auto; border-radius: 24px; }
-  .f-fechar { position: absolute; top: 14px; right: 14px; }
+  .f-x { top: 14px; padding-right: 14px; } .f-fechar { margin-top: 14px; }
   .f-tudo:has(.f-corpo) { display: grid; grid-template-columns: 330px 1fr; }
   .f-palco { --alto: -620px; height: auto; min-height: 520px; } .f-palco::after { display: none; } .f-raios { top: 56%; } .f-chao { bottom: 32%; } .f-poke, .f-bola { bottom: calc(32% + 18px); } .f-clarao { bottom: calc(32% - 24px); }
   .f-corpo { padding: 24px 28px; } .f-dados { grid-template-columns: 210px 1fr; } .f-corpo dl { grid-template-columns: 1fr 1fr; } .f-corpo dl div { flex-direction: column; gap: 0; text-align: left; } .f-corpo dd { text-align: left; }

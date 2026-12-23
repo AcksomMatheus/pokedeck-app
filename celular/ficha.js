@@ -66,9 +66,9 @@ window.Ficha = (() => {
   let dlg = null, lista = [], atual = 0, buscar = null, vez = 0;
   function criar() {
     dlg = document.createElement('dialog');
-    dlg.id = 'ficha';
+    dlg.id = 'ficha'; dlg.tabIndex = -1;
     dlg.setAttribute('aria-label', 'Detalhes do pokémon');
-    dlg.innerHTML = '<div class="f-tudo"></div><button class="f-fechar" aria-label="Fechar">✕</button>';
+    dlg.innerHTML = '<div class="f-x"><button class="f-fechar" aria-label="Fechar">✕</button></div><div class="f-tudo"></div>';
     document.body.append(dlg);
     dlg.addEventListener('click', (ev) => {
       const b = ev.target.closest('button');
@@ -120,7 +120,7 @@ window.Ficha = (() => {
     const tudo = dlg.querySelector('.f-tudo');
     tudo.innerHTML = f ? html(f, setas) : `<p class="f-sem so">${erro}</p>`;
     dlg.scrollTop = 0;
-    if (!dlg.open) dlg.showModal();
+    if (!dlg.open) { dlg.showModal(); dlg.focus(); } // sem isso o foco cai no pokémon e desenha um quadrado em volta
     const b = tudo.querySelector('[data-ate]');
     if (b) contar(b);
   }

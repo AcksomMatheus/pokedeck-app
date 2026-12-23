@@ -1,4 +1,6 @@
 :root { color-scheme: dark; --bg: #0d0f1c; --s1: #131628; --s2: #1a1e35; --s3: #262b4a; --line: rgba(255,255,255,.08); --text: #eef0f7; --muted: #9aa0b5; --brand: #ff4d4d; --brand-2: #ffcb3d; --accent: #5fb4ff; --ok: #45e39b; --warn: #ffc75a; --bad: #ff6b7a; }
+/* O zoom de página do iPhone não aumenta a área segura junto, e o iOS embaça uma faixa logo abaixo da hora. */
+:root { --zoom: 1; --topo: calc(env(safe-area-inset-top, 0px) * var(--zoom) + min(env(safe-area-inset-top, 0px), 24px) * var(--zoom)); --pe: calc(env(safe-area-inset-bottom, 0px) * var(--zoom)); }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html { background: var(--bg); -webkit-text-size-adjust: 100%; }
@@ -19,12 +21,12 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .btn { min-height: 48px; padding: 0 28px; border: 0; border-radius: 12px; background: var(--brand); color: #1a0505; font-weight: 700; }
 .btn.fraco { width: 100%; margin-top: 12px; background: var(--s3); color: var(--text); font-weight: 600; }
 
-header { position: sticky; top: 0; z-index: 2; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: calc(env(safe-area-inset-top) + 12px) 16px 10px; background: var(--bg); }
+header { position: sticky; top: 0; z-index: 2; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: calc(var(--topo) + 12px) 16px 10px; background: var(--bg); }
 header h1 { font-size: 30px; line-height: 1.1; }
 #vivo { font-size: 13px; color: var(--muted); }
 #vivo.ruim { color: var(--bad); }
-main { max-width: 640px; margin: 0 auto; padding: 4px 16px calc(env(safe-area-inset-bottom) + 84px); }
-nav { position: fixed; inset: auto 0 0; z-index: 2; display: flex; padding: 6px 8px calc(env(safe-area-inset-bottom) + 6px); background: var(--s1); border-top: 1px solid var(--line); }
+main { max-width: 640px; margin: 0 auto; padding: 4px 16px calc(var(--pe) + 84px); }
+nav { position: fixed; inset: auto 0 0; z-index: 2; display: flex; padding: 6px 8px calc(var(--pe) + 6px); background: var(--s1); border-top: 1px solid var(--line); }
 nav button { flex: 1; min-height: 48px; border: 0; background: none; color: var(--muted); font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 nav button[aria-current] { color: var(--brand-2); }
 
@@ -62,8 +64,8 @@ h2 { font-size: 17px; margin: 22px 0 8px; }
 .shiny { color: var(--brand-2); }
 .vazio { padding: 32px 12px; text-align: center; color: var(--muted); }
 .btn.trocar { min-height: 44px; }
-dialog { width: 100%; max-width: 640px; height: 92dvh; max-height: none; margin: auto auto 0; padding: 16px 16px calc(env(safe-area-inset-bottom) + 16px); overflow: auto; border: 0; border-radius: 20px 20px 0 0; background: var(--s1); color: var(--text); }
-#zerar { height: fit-content; max-height: 92dvh; }
+dialog { width: 100%; max-width: 640px; height: min(92dvh, 100dvh - var(--topo)); max-height: none; margin: auto auto 0; padding: 16px 16px calc(var(--pe) + 16px); overflow: auto; border: 0; border-radius: 20px 20px 0 0; background: var(--s1); color: var(--text); }
+#zerar { height: fit-content; max-height: min(92dvh, 100dvh - var(--topo)); }
 #zerar h2 { margin-top: 0; }
 #zerar select { width: 100%; min-height: 44px; padding: 0 12px; background: var(--s2); border: 1px solid var(--line); border-radius: 10px; }
 .z-op { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
@@ -172,16 +174,18 @@ button.linha { width: 100%; border: 0; border-bottom: 1px solid var(--line); bac
 :where(.vitrine, #skin) { --v1: #24406e; --v2: #131a35; --luz: #8cc8ff; --aro: linear-gradient(#5fb4ff, #5fb4ff); }
 .f-bronze { --v1: #6a3d1c; --v2: #24140f; --luz: #ffbd85; --aro: linear-gradient(90deg, #b8743a, #ffd2a6, #b8743a); } .f-silver { --v1: #4d576d; --v2: #1a1f2c; --luz: #eef3ff; --aro: linear-gradient(90deg, #8f99ad, #fff, #8f99ad); } .f-gold { --v1: #7d5a10; --v2: #2a1d08; --luz: #ffe27a; --aro: linear-gradient(90deg, #d8a520, #fff3bd, #d8a520); }
 .f-legend, .f-ex { --aro: linear-gradient(90deg, #ff5c5c, #ffb84d, #ffe94d, #5cd65c, #4db8ff, #a15cff, #ff5c5c); --luz: #ffe08a; } .f-legend { --v1: #6b3a9c; --v2: #25143c; } .f-ex { --v1: #4b2a86; --v2: #150c2b; }
-.vitrine { position: relative; display: block; width: calc(100% - 32px); height: 136px; margin: 8px 16px 2px; padding: 0; overflow: hidden; border: 2px solid transparent; border-radius: 18px; background: radial-gradient(circle at 24% 60%, var(--v1), var(--v2) 74%) padding-box, var(--aro) 0 0 / 200% 100% border-box; color: #fff; text-align: left; animation: v-aro 5s linear infinite; }
-.v-raios { position: absolute; left: 24%; top: 62%; width: 620px; height: 620px; margin: -310px; background: repeating-conic-gradient(color-mix(in srgb, var(--luz) 32%, transparent) 0 8deg, transparent 8deg 22deg); -webkit-mask: radial-gradient(circle, #000 8%, transparent 46%); mask: radial-gradient(circle, #000 8%, transparent 46%); animation: v-girar 24s linear infinite; }
-.v-chao { position: absolute; left: 24%; bottom: 7px; width: 118px; height: 22px; margin-left: -59px; border-radius: 50%; border: 2px solid var(--luz); background: rgba(0,0,0,.35); box-shadow: 0 0 18px var(--luz); }
-.v-skin { position: absolute; left: 24%; bottom: 14px; width: 114px; height: 114px; margin-left: -57px; animation: v-chegar .7s cubic-bezier(.2,1.2,.4,1) backwards, v-respirar 1.6s .8s ease-in-out infinite alternate; transform-origin: 50% 100%; }
+.vitrine { position: relative; display: block; width: 100%; margin-top: 14px; padding: 200px 0 0; height: 286px; overflow: hidden; border: 2px solid transparent; border-radius: 18px; background: radial-gradient(circle at 15% 130%, var(--v1), var(--v2) 74%) padding-box, var(--aro) 0 0 / 200% 100% border-box; color: #fff; text-align: left; animation: v-aro 5s linear infinite; }
+.v-cacada { position: absolute; z-index: 1; left: 0; top: 0; width: 100%; height: 200px; image-rendering: pixelated; box-shadow: 0 2px 0 rgba(9,11,26,.55); }
+.v-raios { position: absolute; left: 15%; top: 244px; width: 620px; height: 620px; margin: -310px; background: repeating-conic-gradient(color-mix(in srgb, var(--luz) 32%, transparent) 0 8deg, transparent 8deg 22deg); -webkit-mask: radial-gradient(circle, #000 4%, transparent 30%); mask: radial-gradient(circle, #000 4%, transparent 30%); animation: v-girar 24s linear infinite; }
+.v-chao { position: absolute; border-radius: 50%; border: 2px solid var(--luz); background: rgba(0,0,0,.35); box-shadow: 0 0 18px var(--luz); }
+.v-skin { position: absolute; left: 15%; bottom: 5px; width: 72px; height: 72px; margin-left: -36px; animation: v-chegar .7s cubic-bezier(.2,1.2,.4,1) backwards, v-respirar 1.6s .8s ease-in-out infinite alternate; transform-origin: 50% 100%; }
 .v-skin img { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; filter: drop-shadow(0 0 5px var(--luz)); }
 .v-skin i { position: absolute; inset: 0; background: linear-gradient(105deg, transparent 42%, rgba(255,255,255,.9) 50%, transparent 58%) 0 0 / 300% 100%; -webkit-mask: var(--s) center / contain no-repeat; mask: var(--s) center / contain no-repeat; animation: v-lustro 4s linear infinite; }
-.v-texto { position: absolute; left: 48%; right: 12px; top: 50%; transform: translateY(-50%); } .v-texto small { display: block; color: #d5d8ea; } .v-texto b { display: block; overflow: hidden; text-overflow: ellipsis; font: 800 22px/1.15 ui-rounded, "SF Pro Rounded", system-ui, sans-serif; }
-.vitrine em, .v-nome em { font-style: normal; font-weight: 800; background: var(--aro) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: v-letra 3s linear infinite; } .vitrine em { display: inline-block; margin-top: 4px; font-size: 16px; } .f-legend em, .f-ex em { filter: brightness(1.25); }
+.v-texto { position: absolute; z-index: 2; left: 30%; right: 12px; top: 242px; transform: translateY(-50%); } .v-texto small { display: block; color: #d5d8ea; } .v-texto b { display: block; overflow: hidden; text-overflow: ellipsis; font: 800 19px/1.15 ui-rounded, "SF Pro Rounded", system-ui, sans-serif; }
+.vitrine em, .v-nome em { font-style: normal; font-weight: 800; background: var(--aro) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: v-letra 3s linear infinite; } .vitrine em { display: inline-block; font-size: 15px; } .f-legend em, .f-ex em { filter: brightness(1.25); }
+.vitrine .v-brilhos { position: absolute; inset: 200px 0 0; }
 .v-brilhos i { position: absolute; width: 13px; height: 13px; background: #fffbe0; clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); opacity: 0; animation: brilhar 2.6s ease-in-out infinite; } .v-brilhos i:nth-child(1) { left: 6%; top: 18%; } .v-brilhos i:nth-child(2) { left: 41%; top: 30%; animation-delay: .7s; } .v-brilhos i:nth-child(3) { left: 36%; top: 74%; animation-delay: 1.4s; } .v-brilhos i:nth-child(4) { left: 12%; top: 66%; animation-delay: 1.9s; } .v-brilhos i:nth-child(5) { left: 90%; top: 16%; animation-delay: .4s; } .v-brilhos i:nth-child(6) { left: 80%; top: 80%; animation-delay: 1.1s; }
-#skin { position: fixed; height: 94dvh; padding: 0; overflow: hidden; border-radius: 24px 24px 0 0; background: radial-gradient(circle at 50% 40%, var(--v1), var(--v2) 72%); text-align: center; } #skin .fechar { position: absolute; z-index: 3; right: 12px; top: 12px; width: 44px; border-radius: 50%; background: rgba(0,0,0,.35); color: #fff; }
+#skin { position: fixed; height: min(94dvh, 100dvh - var(--topo)); padding: 0; overflow: hidden; border-radius: 24px 24px 0 0; background: radial-gradient(circle at 50% 40%, var(--v1), var(--v2) 72%); text-align: center; } #skin .fechar { position: absolute; z-index: 3; right: 12px; top: 12px; width: 44px; border-radius: 50%; background: rgba(0,0,0,.35); color: #fff; }
 #skin .v-raios { left: 50%; top: 42%; width: 1300px; height: 1300px; margin: -650px; animation-duration: 40s; }
 .v-palco { position: absolute; left: 0; right: 0; top: 12%; height: 56%; padding: 0; border: 0; background: none; -webkit-tap-highlight-color: transparent; } #skin .v-skin { left: 50%; bottom: 40px; width: 288px; height: 288px; margin-left: -144px; } #skin .v-chao { left: 50%; bottom: 22px; width: 260px; height: 46px; margin-left: -130px; border-width: 3px; }
 .v-anel { position: absolute; left: 50%; bottom: 44px; width: 288px; height: 288px; margin-left: -144px; border-radius: 50%; background: conic-gradient(#ff5c5c, #ffb84d, #ffe94d, #5cd65c, #4db8ff, #a15cff, #ff5c5c); -webkit-mask: radial-gradient(circle, transparent 66%, #000 67% 69%, transparent 71%); mask: radial-gradient(circle, transparent 66%, #000 67% 69%, transparent 71%); animation: v-girar 6s linear infinite; } #skin:not(.f-ex, .f-legend) .v-anel { background: conic-gradient(var(--luz), transparent 30%, var(--luz) 50%, transparent 80%, var(--luz)); }

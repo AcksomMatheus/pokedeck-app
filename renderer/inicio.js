@@ -120,7 +120,7 @@ function inHeroi() {
     <span class="in-skin"><img src="${esc(f.skin.img)}" alt="${esc(`${f.nome}, com a skin em uso`)}"></span>
     <span class="in-poeira"><i></i><i></i><i></i><i></i></span><span class="in-ouro">${'<i></i>'.repeat(9)}</span>`);
   }
-  // A fila: o pokémon em campo de cada conta e, atrás, os mais capturados de hoje.
+  // A fila: o pokémon em campo de cada conta e, atrás, os selvagens das caçadas de agora.
   const turma = state.accounts.map((a) => inFigura(dados.find((c) => c.id === a.id), 96)).filter(Boolean);
   inPor($('#in-turma'), turma.map((img, i) => `<span class="in-anda" style="--d:${-i * 0.23}s">${img}</span>`).join('') + `<span class="in-cauda">${inDados.especies.slice(0, 6).map(inMini).join('')}</span>`);
 }

@@ -933,7 +933,7 @@ const { ipcRenderer, webFrame } = require('electron');
   }
   const tpPill = (id, extra = '') => { const t = tpInfo(id); return t ? `<span class="phx-tp" style="--c:${t.cor}" title="${t.nome}">${t.icone} ${t.nome}${extra}</span>` : ''; };
   function tpSelvagens() {
-    return [...tp.selvagens.values()].sort((a, b) => b.n - a.n).slice(0, 12).map((x) => ({ nome: x.nome, n: x.n, dex: x.dex, tipos: x.tipos }));
+    return [...tp.selvagens.values()].sort((a, b) => b.n - a.n).slice(0, 12).map((x) => ({ nome: x.nome, n: x.n, dex: x.dex, tipos: x.tipos, agora: Date.now() - x.em < 10 * 60000 })); // agora: no caminho até a caçada aparecem os de outras
   }
   // O jogo redesenha o painel da Equipe toda hora e leva junto o que estiver dentro. O bloco é um elemento só, que
   // é posto de volta na hora (pelo MutationObserver, antes de a tela ser desenhada), e o conteúdo só é refeito
@@ -983,7 +983,7 @@ const { ipcRenderer, webFrame } = require('electron');
       const esp = tpEspecie(d.nome, d.sp);
       if (!esp) return;
       const x = tp.selvagens.get(esp.id) || { nome: esp.nome, dex: esp.dex, tipos: esp.tipos, n: 0 };
-      x.n++;
+      x.n++; x.em = Date.now();
       tp.selvagens.set(esp.id, x);
       if (tp.selvagens.size > 40) tp.selvagens.delete([...tp.selvagens.entries()].sort((a, b) => a[1].n - b[1].n)[0][0]); // fica com as mais comuns
     });
