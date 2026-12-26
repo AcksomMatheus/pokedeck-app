@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="/ficha.css">
 <link rel="stylesheet" href="/time.css">
 <link rel="stylesheet" href="/bolas.css">
+<link rel="stylesheet" href="/extras.css">
 </head>
 <body>
 <div id="abrindo" role="status" aria-label="Abrindo o PokeDeck"><i class="bola"></i></div>
@@ -32,7 +33,7 @@
 <div id="app" hidden>
   <header><h1 id="titulo">Agora</h1><span id="vivo" role="status"></span></header>
   <main>
-    <section id="p-agora"><button id="dia" aria-haspopup="dialog"><span class="dia-t"><small>XP de hoje</small><b id="dia-xp"></b></span><span id="dia-n"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg><span id="desfile" aria-hidden="true"></span></button><div id="tipo-dia" hidden></div><div id="contas"></div><div id="metas"></div><div id="avisos" hidden><h2>Avisos neste celular</h2><p id="avisos-txt"></p><button class="btn fraco" id="avisos-btn"></button></div></section>
+    <section id="p-agora"><button id="dia" aria-haspopup="dialog"><span class="dia-t"><small>XP de hoje</small><b id="dia-xp"></b></span><span id="dia-n"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg><span id="desfile" aria-hidden="true"></span></button><div id="premios"></div><div id="tipo-dia" hidden></div><div id="contas"></div><div id="metas"></div><div id="avisos" hidden><img class="px" src="https://pokehunt.com.br/assets/pokemon/gba/items/soothe_bell.png" alt=""><h2>Avisos neste celular</h2><p id="avisos-txt"></p><button class="btn fraco" id="avisos-btn"></button></div></section>
     <section id="p-cacadas" hidden></section>
     <section id="p-capturas" hidden>
       <div class="filtros">
@@ -87,11 +88,17 @@
   <p id="z-msg" role="alert"></p>
   <button class="btn" id="z-sim" disabled>Apagar</button><button class="btn fraco" id="z-nao">Cancelar</button>
 </dialog>
+<dialog id="extras" aria-labelledby="ex-titulo">
+  <div class="r-topo"><h2 id="ex-titulo"></h2><button class="fechar" id="ex-fechar">Fechar</button></div>
+  <div id="ex-rola"><p id="ex-msg" role="status"></p><div id="ex-corpo"></div></div>
+  <div id="ex-pe" hidden></div>
+</dialog>
 <dialog id="skin" tabindex="-1" aria-label="Skin em uso"></dialog>
 <script src="/ficha.js"></script>
 <script src="/cacada.js"></script>
 <script src="/app.js"></script>
 <script src="/time.js"></script>
 <script src="/bolas.js"></script>
+<script src="/extras.js"></script>
 </body>
 </html>

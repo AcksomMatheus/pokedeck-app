@@ -451,6 +451,7 @@ async function painelDoCelular() {
   const contas = contasDoMini().map((a) => {
     const l = leituras.get(a.id) || {}, e = dia[a.id] || {}, poke = l.pokemon || null, sp = especieDoPoke(poke);
     return { ...a, skin: a.skin && { ...a.skin, anda: bonequinhos.has(a.skin.img) }, xpPct: l.xpPct ?? null, hoje: { capturas: pegos[a.id] || 0, xp: e.xp || 0, ms: e.ms || 0, niveis: e.niveis || 0 },
+      extras: (l.logado && resumos.get(a.id)) || null,
       poke: poke && { nome: poke.nome, nivel: poke.nivel || '', shiny: !!poke.shiny, sp: especieDaImagem(poke), anda: sp, q: passosPoke[sp] || 0 },
       bonusDia: !!tipoDia && ((tipos.dados().especies.find((x) => x[0] === sp) || [])[3] || []).includes(tipoDia.tipo),
       selvagens: (a.local ? l.selvagens || [] : []).filter((s) => s.agora !== false).slice(0, 6).map((s) => ({ sp: porDex.get(s.dex), tipos: s.tipos, q: passosPoke[porDex.get(s.dex)] || 0 })).filter((s) => s.sp),
@@ -542,6 +543,46 @@ async function bolasDoCelular(id) {
   return r.ok ? { ...r, especies: tipos.dados().especies.map((e) => [e[0], e[2]]) } : r;
 }
 const mudarBolas = (id, bolas, antes) => pedirPagina(id, 'time', { op: 'bolas', bolas, antes }, 45000);
+// Prêmios, PC do jogo, Árvore do Treinador e ginásios (game/extras.js). O que aparece no cartão da conta é lido de minuto
+// em minuto e guardado aqui; as telas do celular leem na hora.
+const extras = require('./game/extras'), resumos = new Map(), avisouPC = new Map();
+function pedirExtras(id, pedido, prazo = 25000) {
+  const v = views.get(id), l = leituras.get(id) || {};
+  if (!v || v.webContents.isDestroyed() || !isGame(v.webContents.getURL())) return Promise.resolve({ ok: false, erro: 'Essa conta não está aberta no PokeDeck.' });
+  if (!l.logado) return Promise.resolve({ ok: false, erro: 'Essa conta está fora do jogo.' });
+  let t;
+  const demora = new Promise((ok) => { t = setTimeout(() => ok({ ok: false, erro: 'A página do jogo não respondeu.' }), prazo); });
+  return Promise.race([v.webContents.executeJavaScript(`(${extras})(${JSON.stringify(pedido)})`), demora]).catch(() => ({ ok: false, erro: 'A página do jogo não respondeu.' })).finally(() => clearTimeout(t));
+}
+async function extrasDoCelular(id, pedido) {
+  const r = await pedirExtras(id, pedido);
+  if (!r.ok) return r;
+  if (!['resumo', 'dicas'].includes(pedido.op)) lerResumo(id); // o cartão já mostra o número novo
+  const tipoDoJogo = (t) => (tipos.TIPOS.find((x) => x.jogo === t) || {}).id;
+  if (pedido.op === 'caixa') { const nomes = {}; for (const m of r.lista) nomes[m.sp] = nomes[m.sp] || nomeDaEspecie(m.sp); r.nomes = nomes; }
+  if (pedido.op === 'ginasios') {
+    for (const g of r.todos) g.tipo = tipoDoJogo(g.tipo);
+    for (const m of [...r.time || [], ...(r.proximo || { time: [] }).time]) m.tipos = m.tipos.map(tipoDoJogo).filter(Boolean);
+    r.tipos = Object.fromEntries(tipos.TIPOS.map((t) => [t.id, { nome: t.nome, cor: t.cor, jogo: t.jogo }]));
+  }
+  return r;
+}
+const PC_QUASE = 20; // vagas
+async function lerResumo(id) {
+  const r = await pedirExtras(id, { op: 'resumo' }, 20000);
+  if (!account(id)) return resumos.delete(id);
+  if (!r.ok) return r.erro && !(leituras.get(id) || {}).logado ? resumos.delete(id) : null;
+  resumos.set(id, r);
+  // Avisa uma vez quando está quase cheio e outra quando lota. Só repete depois que o PC ganha espaço.
+  const p = r.pc, vaga = p ? p.max - p.n : Infinity, agora = !p || p.auto || vaga > PC_QUASE ? 0 : vaga > 0 ? 1 : 2, antes = avisouPC.get(id) || 0;
+  if (agora > antes) celular.avisar(agora === 2 ? `PC cheio: ${account(id).name}` : `PC quase cheio: ${account(id).name}`, agora === 2 ? 'O time segue caçando, mas parou de capturar.' : `${vaga === 1 ? 'Falta 1 vaga' : `Faltam ${vaga} vagas`} (${p.n} de ${p.max}). Quando lotar, o time para de capturar.`, `pc-${id}`);
+  if (agora > antes || vaga > PC_QUASE * 2 || (antes === 2 && vaga > 5) || (p && p.auto)) avisouPC.set(id, agora);
+}
+async function lerResumos() {
+  const { ativo, senha } = config.celular;
+  if (!celular || !ativo || !senha) return;
+  for (const a of config.accounts) if ((leituras.get(a.id) || {}).logado) await lerResumo(a.id); else resumos.delete(a.id);
+}
 const cacadasDoCelular = () => contasDoMini().map((a) => ({
   id: a.id, nome: a.nome, agora: a.local && !a.aviso ? { local: a.local, xph: a.xph } : null,
   recordes: Object.values(recordesDa(a.id)).sort((x, y) => y.xph - x.xph).map(({ local, xph, pokemon, nivel, shiny, img, quando }) => ({ local, xph, pokemon, nivel, shiny, img, quando })),
@@ -1471,10 +1512,11 @@ app.whenReady().then(() => {
   mini = criarMini({ BrowserWindow, screen, ipcMain, config: () => config, saveConfig, contas: contasDoMini, abrirConta: irParaConta, abrirApp: showWin, mudou: pushState, icone: fs.existsSync(ICON) ? ICON : undefined });
   celular = criarCelular({
     config: () => config, saveConfig, mudou: pushState, anotarErro, painel: painelDoCelular, bonequinho: bonequinhoDaConta, resumo: resumoDoCelular, cacadas: cacadasDoCelular,
-    capturas: capturas.buscar, ficha: fichaDaCaptura, quantas: (conta) => capturas.quantas({ conta }), zerar: zerarCapturas, readJson, writeJson, notify, rotas: rotasDoCelular, trocar: trocarPeloCelular, time: timeDoCelular, nota: notaDe, principal: mudarPrincipal, mudarTime, bolas: bolasDoCelular, mudarBolas, soEmCasa: true,
+    capturas: capturas.buscar, ficha: fichaDaCaptura, quantas: (conta) => capturas.quantas({ conta }), zerar: zerarCapturas, readJson, writeJson, notify, rotas: rotasDoCelular, trocar: trocarPeloCelular, time: timeDoCelular, nota: notaDe, principal: mudarPrincipal, mudarTime, bolas: bolasDoCelular, mudarBolas, extras: extrasDoCelular, soEmCasa: true,
   });
   createWindow();
   celular.aplicar();
+  setInterval(() => { lerResumos().catch((e) => anotarErro('resumo das contas', e)); }, 60000); setTimeout(() => lerResumos().catch(() => {}), 25000);
   win.on('closed', () => mini.fechar()); // sem a bandeja, fechar o PokeDeck fecha tudo
   mini.aplicar();
   try { createTray(); } catch {}

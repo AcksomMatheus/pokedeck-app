@@ -55,7 +55,6 @@
 .f-dica { margin: 8px 0 0; color: #a5abc1; font-size: 13px; }
 .f-acoes { position: sticky; z-index: 4; bottom: 0; display: flex; gap: 10px; margin: 22px -20px 0; padding: 12px 20px calc(var(--pe, 0px) + 12px); background: #131628; } .f-acoes button { flex: 1; min-height: 50px; padding: 0 10px; border: 0; border-radius: 14px; background: #ff4d4d; color: #1a0505 !important; font: 700 16px/1.2 system-ui, sans-serif; } .f-acoes button + button { background: #262b4a; color: #eef0f7 !important; } .f-acoes button:disabled { opacity: .5; } .f-corpo:has(.f-acoes) { padding-bottom: 0; }
 
-.duas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .duas:has(:only-child) { grid-template-columns: 1fr; } .duas .btn { padding: 0 8px; }
 @keyframes tm-subir { from { transform: translateY(100%); } }
 @keyframes tm-chegar { from { opacity: 0; transform: translateY(26px) scale(.8); } }
 @keyframes tm-pular { 50% { transform: translateY(-6px); } }

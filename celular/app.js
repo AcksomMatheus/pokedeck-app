@@ -48,14 +48,23 @@ function vivo(ruim) {
 function conselho(a) {
   const c = a.conselho, alvo = c.alvo;
   if (c.tipo === 'fora') return '';
-  if (c.tipo === 'medindo') return '<p class="conselho">Medindo o XP/h pra comparar com os outros locais.</p>';
-  if (c.tipo === 'sembase') return '<p class="conselho">Ainda não dá pra comparar.<small>Cace 1 hora seguida em outro local, com o mesmo pokémon, pra ele entrar na conta.</small></p>';
+  if (c.tipo === 'medindo') return '<p class="conselho"><i class="sinal relogio"></i><span class="cresce">Medindo o XP/h pra comparar com os outros locais.</span></p>';
+  if (c.tipo === 'sembase') return '<p class="conselho"><i class="sinal">?</i><span class="cresce"><b>Ainda não dá pra comparar</b><small>Cace 1 hora seguida em outro local, com o mesmo pokémon, pra ele entrar na conta.</small></span></p>';
   const com = `${esc(alvo.local)}: ${curto(alvo.xph)} XP/h com ${alvo.shiny ? '✦ ' : ''}${esc(alvo.pokemon)}${alvo.nivel ? ` ${esc(alvo.nivel)}` : ''}`;
   return c.tipo === 'trocar'
-    ? `<p class="conselho trocar"><b>Vale mudar pra ${esc(alvo.local)}: +${c.pct}% de XP</b><small>${com}</small></p>`
-    : `<p class="conselho ficar"><b>Continue aqui</b><small>O melhor dos outros locais é ${com}</small></p>`;
+    ? `<${podeTrocar ? `button data-melhor="${esc(a.id)}" aria-haspopup="dialog"` : 'p'} class="conselho trocar"><i class="sinal">+${c.pct}%</i><span class="cresce"><b>Vale mudar pra ${esc(alvo.local)}</b><small>${com}</small></span>${podeTrocar ? seta : ''}</${podeTrocar ? 'button' : 'p'}>`
+    : `<p class="conselho ficar"><i class="sinal">✓</i><span class="cresce"><b>Continue aqui</b><small>O melhor dos outros locais é ${com}</small></span></p>`;
 }
-const botaoTrocar = (a) => `<div class="duas"><button class="btn fraco trocar" data-time="${esc(a.id)}">Time e status</button><button class="btn fraco trocar" data-bolas="${esc(a.id)}">Pokébolas</button>${podeTrocar ? `<button class="btn fraco trocar" data-trocar="${esc(a.id)}">Trocar de rota</button>` : ''}</div>`;
+// Os botões de cada conta: a figura, o nome e, embaixo, como está agora. Os do Extras entram na mesma grade.
+const figura = (nome) => `<img class="px" src="${JOGO}/pokemon/gba/items/${nome}.png" alt="">`;
+const seta = '<svg class="seta" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+function atalhosDaConta(a, local, mais = '') {
+  const id = esc(a.id), eu = (contas.find((c) => c.id === a.id) || {}).eu, sp = eu && eu.sp, vem = (a.selvagens || [])[0];
+  return `<div class="ex-atalhos">
+    <button data-time="${id}" style="--c:#4d8dff" aria-haspopup="dialog"><span class="fig">${sp ? mini(sp) : figura('lucky_egg')}</span><b>Time</b><small>${a.poke ? esc(a.poke.nome) : 'e status'}</small></button>
+    <button data-bolas="${id}" class="bolas" style="--c:#ff5a5f" aria-haspopup="dialog"><span class="fig">${figura('ultra_ball')}</span><b>Pokébolas</b><small>Suas regras</small></button>
+    ${podeTrocar ? `<button data-trocar="${id}" class="ir" style="--c:#35c98a;${fundoDe(local, vem && vem.tipos[0])}" aria-haspopup="dialog"><span class="fig">${vem ? mini(vem.sp) : ''}</span><b>Trocar rota</b><small>${esc(local || 'Escolher')}</small></button>` : ''}${mais}</div>`;
+}
 
 // ---------- Cenas ----------
 // Figuras, fundos e ícones são os do próprio jogo, baixados do site dele.
@@ -184,6 +193,7 @@ function desenharAgora(d) {
   skins = new Map(d.contas.map((a) => [a.id, a]));
   desenharTipoDia(d.tipoDia, d.contas.filter((a) => a.bonusDia).map((a) => a.nome));
   podeTrocar = d.trocar; comAvisos = d.avisos; comTermos = d.termos;
+  por($('#premios'), Extras.faixa(d.contas));
   const soma = (f) => d.contas.reduce((s, a) => s + f(a), 0), shinys = soma((a) => a.shinys);
   contarAte($('#dia-xp'), soma((a) => a.hoje.xp));
   por($('#dia-n'), `${plural(soma((a) => a.hoje.capturas), 'captura', 'capturas')}${shinys ? ` · ✦ ${n0(shinys)}` : ''}`);
@@ -209,17 +219,20 @@ function desenharAgora(d) {
     contarAte(el.querySelector('.n'), a.xph || 0);
     el.querySelector('.eta').textContent = a.eta ? `próximo nível em ${a.etaAprox ? '~' : ''}${a.eta}` : '';
     por(el.querySelector('.resto'), `${conselho(a)}
-    <div class="numeros"><div><b>${n0(a.hoje.capturas)}</b><small>capturas</small></div><div><b class="${a.shinys ? 'shiny' : ''}">✦ ${n0(a.shinys)}</b><small>shinys</small></div><div><b>${curto(a.hoje.xp)}</b><small>XP hoje</small></div><div><b>${horas(a.hoje.ms)}</b><small>jogadas</small></div></div>`);
-    por(el.querySelector('.acao'), botaoTrocar(a));
+    <div class="numeros"><div>${figura('poke_ball')}<b>${n0(a.hoje.capturas)}</b><small>capturas</small></div><div class="${a.shinys ? 'tem' : ''}">${figura('shiny_charm')}<b>${n0(a.shinys)}</b><small>shinys</small></div><div>${figura('lucky_egg')}<b>${curto(a.hoje.xp)}</b><small>XP hoje</small></div><div><i class="relogio"></i><b>${horas(a.hoje.ms)}</b><small>jogadas</small></div></div>`);
+    por(el.querySelector('.acao'), atalhosDaConta(a, a.local, Extras.atalhos(a)) + Extras.alerta(a));
   });
-  $('#metas').innerHTML = (d.metas.length ? `<h2>Metas</h2>${d.metas.map((m) => `<div class="meta${m.cumprida ? ' feita' : ''}"><b>${esc(m.descricao)}</b><small> ${m.cumprida ? 'cumprida' : `${Math.floor(m.pct * 100)}%`}${m.conta ? ` · ${esc(m.conta)}` : ''}</small><div class="barra"><i style="width:${Math.round(m.pct * 100)}%"></i></div></div>`).join('')}` : '');
+  por($('#metas'), d.metas.length ? `<h2>Metas</h2>${d.metas.map((m) => `<div class="meta${m.cumprida ? ' feita' : ''}"><p><b>${esc(m.descricao)}</b><em>${m.cumprida ? '✓ cumprida' : `${Math.floor(m.pct * 100)}%`}</em></p>${m.conta ? `<small>${esc(m.conta)}</small>` : ''}<div class="barra"><i style="width:${Math.round(m.pct * 100)}%"></i><img src="${JOGO}/pokemon/gba/items/poke_ball.png" alt="" style="left:min(${Math.round(m.pct * 100)}%, 100% - 10px)"></div></div>`).join('')}` : '');
 }
 
 // ---------- Caçadas ----------
 function desenharCacadas(d) {
   podeTrocar = d.trocar;
-  $('#p-cacadas').innerHTML = d.contas.map((c) => `<h2>${esc(c.nome)}</h2>${c.agora ? `<div class="linha aqui"><div class="cresce"><b>${esc(c.agora.local)}</b><small>onde está agora</small></div><div class="dir"><b>${c.agora.xph ? curto(c.agora.xph) : 'medindo'}</b><small>XP/h agora</small></div></div>` : ''}
-    ${c.recordes.map((r) => `<div class="linha">${foto(r.img)}<div class="cresce"><b>${esc(r.local)}</b><small>${r.shiny ? '✦ ' : ''}${esc(r.pokemon)}${r.nivel ? ` ${esc(r.nivel)}` : ''}</small></div><div class="dir"><b>${curto(r.xph)}</b><small>${quando(r.quando)}</small></div></div>`).join('') || '<p class="vazio">Nenhum recorde ainda. Um local entra aqui depois de 1 hora seguida de caçada com o mesmo pokémon.</p>'}${botaoTrocar(c)}`).join('');
+  $('#p-cacadas').innerHTML = d.contas.map((c) => {
+    const eu = (contas.find((x) => x.id === c.id) || {}).eu, local = c.agora && c.agora.local;
+    return `<article class="conta lugares"><div class="onde" style="${fundoDe(local)}">${eu && eu.sp ? mini(eu.sp) : ''}<div class="cresce"><b>${esc(c.nome)}</b><small>${local ? `${esc(local)}, agora` : 'Sem caçada'}</small></div>${c.agora ? `<div class="dir"><b>${c.agora.xph ? curto(c.agora.xph) : 'medindo'}</b><small>XP/h</small></div>` : ''}</div>
+    <div class="dados">${c.recordes.length ? `<h3>Seus melhores locais</h3>${c.recordes.map((r, i) => `<div class="linha">${foto(r.img)}<div class="cresce"><b>${i < 3 ? `<i class="posto p${i + 1}">${i + 1}</i>` : ''}${esc(r.local)}</b><small>${r.shiny ? '✦ ' : ''}${esc(r.pokemon)}${r.nivel ? ` ${esc(r.nivel)}` : ''}</small><span class="barra"><i style="width:${Math.max(4, Math.round((r.xph / c.recordes[0].xph) * 100))}%"></i></span></div><div class="dir"><b>${curto(r.xph)}</b><small>${quando(r.quando)}</small></div></div>`).join('')}` : '<p class="vazio">Nenhum recorde ainda. Um local entra aqui depois de 1 hora seguida de caçada com o mesmo pokémon.</p>'}${atalhosDaConta(c, local)}</div></article>`;
+  }).join('');
 }
 
 // ---------- Capturas ----------
@@ -239,7 +252,8 @@ async function carregarCapturas(mais) {
   const d = await pegar(`/api/capturas?${q}`);
   if (vez !== pedido) return;
   capPagina = d.pagina; lidas = mais ? lidas.concat(d.linhas) : d.linhas;
-  $('#c-resumo').innerHTML = d.total ? `<p><b>${plural(d.total, 'captura', 'capturas')}</b> de ${plural(d.especies, 'espécie', 'espécies')} · <span class="shiny">✦ ${n0(d.shinys)}</span></p><p>${['S', 'A', 'B', 'C', 'D'].filter((t) => d.tiers[t]).map((t) => `<span class="tier ${t}">${t}</span> ${n0(d.tiers[t])}`).join('&ensp;')}</p>` : '';
+  const niveis = ['S', 'A', 'B', 'C', 'D'].filter((t) => d.tiers[t]);
+  $('#c-resumo').innerHTML = d.total ? `<div class="c-total">${figura('poke_ball')}<div class="cresce"><b>${plural(d.total, 'captura', 'capturas')}</b><small>de ${plural(d.especies, 'espécie', 'espécies')}</small></div><span class="shiny">✦ ${n0(d.shinys)}</span></div><div class="c-tiers">${niveis.map((t) => `<span class="${t}" style="flex-grow:${d.tiers[t]}"></span>`).join('')}</div><p>${niveis.map((t) => `<span><span class="tier ${t}">${t}</span> ${n0(d.tiers[t])}</span>`).join('')}</p>` : '';
   $('#c-lista').innerHTML = lidas.map(linhaCaptura).join('') || '<p class="vazio">Nenhuma captura com esses filtros.</p>';
   $('#c-mais').hidden = d.pagina + 1 >= d.paginas;
 }
@@ -381,7 +395,7 @@ $('#r-sim').addEventListener('click', async () => {
 });
 $('#r-fechar').addEventListener('click', () => $('#rotas').close());
 $('#rotas').addEventListener('close', () => { trocaDe = null; });
-document.querySelector('main').addEventListener('click', (e) => { const b = e.target.closest('[data-trocar]'); if (b) abrirRotas(b.dataset.trocar); const t = e.target.closest('[data-time]'); if (t) Time.abrir(t.dataset.time); const p = e.target.closest('[data-bolas]'); if (p) Bolas.abrir(p.dataset.bolas); const v = e.target.closest('[data-skin]'); if (v) abrirSkin(skins.get(v.dataset.skin)); });
+document.querySelector('main').addEventListener('click', (e) => { const b = e.target.closest('[data-trocar], [data-melhor]'); if (b) abrirRotas(b.dataset.trocar || b.dataset.melhor); const t = e.target.closest('[data-time]'); if (t) Time.abrir(t.dataset.time); const p = e.target.closest('[data-bolas]'); if (p) Bolas.abrir(p.dataset.bolas); const x = e.target.closest('[data-extra], [data-premios]'); if (x) Extras.abrir(x.dataset.extra || 'premios', x.dataset.conta); const v = e.target.closest('[data-skin]'); if (v) abrirSkin(skins.get(v.dataset.skin)); });
 
 // ---------- Resumo do dia ----------
 $('#d-hora').innerHTML += Array.from({ length: 24 }, (_, h) => `<option value="${h}">às ${h}h</option>`).join('');
@@ -427,7 +441,7 @@ async function verAvisos() {
   const negado = Notification.permission === 'denied';
   $('#avisos-txt').textContent = negado ? 'Os avisos estão bloqueados. Libere em Ajustes › Notificações › PokeDeck, no celular.' : sub ? 'Ligados: shiny, tier raro, conta que caiu e o resumo do dia.' : 'Receba quando aparecer shiny ou raro, ou quando uma conta cair.';
   $('#avisos-btn').textContent = sub ? 'Desligar avisos' : 'Ligar avisos';
-  $('#avisos-btn').hidden = negado; $('#avisos').hidden = false;
+  $('#avisos-btn').hidden = negado; $('#avisos').classList.toggle('ligados', !!sub && !negado); $('#avisos').hidden = false;
 }
 let avisosLigados = false;
 $('#avisos-btn').addEventListener('click', async () => {
