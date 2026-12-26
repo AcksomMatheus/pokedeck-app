@@ -25,6 +25,8 @@ const ESTATICOS = {
   '/ficha.css': ['ficha.css', 'text/css; charset=utf-8'],
   '/time.js': ['time.js', 'text/javascript; charset=utf-8'],
   '/time.css': ['time.css', 'text/css; charset=utf-8'],
+  '/bolas.js': ['bolas.js', 'text/javascript; charset=utf-8'],
+  '/bolas.css': ['bolas.css', 'text/css; charset=utf-8'],
   '/cacada.js': ['cacada.js', 'text/javascript; charset=utf-8'],
   '/app.webmanifest': ['app.webmanifest', 'application/manifest+json'],
   '/icone.png': [path.join('..', 'build', 'icon.png'), 'image/png'],
@@ -49,6 +51,8 @@ function arrumar(c) {
     sal: temSenha ? x.sal : null, senha: temSenha ? x.senha : null, token: temSenha && hex(x.token, 64) ? x.token : novoToken(),
   };
 }
+// As regras das pokébolas chegam como { bola, on, ou: [[condição]] }. O que vale em cada condição, quem confere é o gancho no jogo.
+const bolasOk = (l) => Array.isArray(l) && l.length > 0 && l.length <= 12 && l.every((b) => b && typeof b.bola === 'string' && typeof b.on === 'boolean' && Array.isArray(b.ou) && b.ou.every(Array.isArray));
 // Rede de casa: a própria máquina, a rede local e VPN caseira (Tailscale).
 const semV6 = (ip) => String(ip || '').replace(/^::ffff:/, '');
 const daCasa = (ip) => /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(ip) || ip === '::1';
@@ -68,7 +72,7 @@ function conselho({ logado, local, xph, medido, chave, recordes }) {
   return { tipo: pct > 10 ? 'trocar' : 'ficar', pct, alvo };
 }
 
-// d: { config(), saveConfig(), mudou(), soEmCasa, anotarErro(n, e), readJson, writeJson, notify(t, b), painel(), bonequinho(conta), resumo(dia), cacadas(), capturas(q), quantas(conta), zerar(q), rotas(conta, mapa), trocar(conta, mapa, local), time(conta), principal(conta, uid), mudarTime(conta, uids, antes), nota(iv, tb), webpush() (opcional) }
+// d: { config(), saveConfig(), mudou(), soEmCasa, anotarErro(n, e), readJson, writeJson, notify(t, b), painel(), bonequinho(conta), resumo(dia), cacadas(), capturas(q), quantas(conta), zerar(q), rotas(conta, mapa), trocar(conta, mapa, local), time(conta), principal(conta, uid), mudarTime(conta, uids, antes), bolas(conta), mudarBolas(conta, bolas, antes), nota(iv, tb), webpush() (opcional) }
 function criarCelular(d) {
   let servidor = null, estado = 'desligado', erro = null;
   const cfg = () => d.config().celular;
@@ -195,10 +199,10 @@ function criarCelular(d) {
     res.writeHead(status, { ...CABECALHOS, 'Content-Type': tipo, ...mais });
     res.end(Buffer.isBuffer(corpo) ? corpo : typeof corpo === 'string' ? corpo : JSON.stringify(corpo));
   }
-  function lerCorpo(req) {
+  function lerCorpo(req, limite = 3000) {
     return new Promise((ok, nao) => {
       let t = '';
-      req.on('data', (p) => { t += p; if (t.length > 3000) { nao(new Error('grande')); req.destroy(); } });
+      req.on('data', (p) => { t += p; if (t.length > limite) { nao(new Error('grande')); req.destroy(); } });
       req.on('end', () => { try { ok(JSON.parse(t)); } catch (e) { nao(e); } });
       req.on('error', nao);
     });
@@ -215,7 +219,7 @@ function criarCelular(d) {
       if (rota === '/api/entrar') return entrar(req, res);
       if (!dentro(req)) return responder(res, 401, { erro: 'Entre com a senha.' });
       let c;
-      try { c = await lerCorpo(req); } catch { return res.destroyed ? null : responder(res, 400, { erro: 'Pedido inválido.' }); }
+      try { c = await lerCorpo(req, rota === '/api/bolas/mudar' ? 40000 : undefined); } catch { return res.destroyed ? null : responder(res, 400, { erro: 'Pedido inválido.' }); }
       if (!c || typeof c !== 'object') return responder(res, 400, { erro: 'Pedido inválido.' });
       if (rota === '/api/trocar') {
         if (!cfg().trocar) return responder(res, 403, { erro: 'A troca pelo celular está desligada em Ajustes, no PC.' });
@@ -228,6 +232,11 @@ function criarCelular(d) {
         const id = String(c.conta || '').slice(0, 20), uids = (l) => Array.isArray(l) && l.length <= 6 && l.every(Number.isSafeInteger);
         if (rota === '/api/time/principal') return Number.isSafeInteger(c.uid) ? responder(res, 200, await d.principal(id, c.uid)) : responder(res, 400, { erro: 'Pedido inválido.' });
         return uids(c.uids) && uids(c.antes) ? responder(res, 200, await d.mudarTime(id, c.uids, c.antes)) : responder(res, 400, { erro: 'Pedido inválido.' });
+      }
+      if (rota === '/api/bolas') return responder(res, 200, { ...(await d.bolas(String(c.conta || '').slice(0, 20))), pode: cfg().trocar });
+      if (rota === '/api/bolas/mudar') {
+        if (!cfg().trocar) return responder(res, 403, { erro: 'A troca pelo celular está desligada em Ajustes, no PC.' });
+        return bolasOk(c.bolas) && bolasOk(c.antes) ? responder(res, 200, await d.mudarBolas(String(c.conta || '').slice(0, 20), c.bolas, c.antes)) : responder(res, 400, { erro: 'Pedido inválido.' });
       }
       if (rota === '/api/nota') return responder(res, 200, { nota: d.nota(c.iv, c.tb) });
       if (rota === '/api/capturas/zerar') return responder(res, 200, await d.zerar({ conta: String(c.conta || '').slice(0, 20), manterRaras: !!c.manterRaras }));

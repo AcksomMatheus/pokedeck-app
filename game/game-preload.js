@@ -667,18 +667,21 @@ const { ipcRenderer, webFrame } = require('electron');
     const chegou = await ate(() => chave(localAtual()) === chave(r.nome), 15000);
     return chegou ? { ok: true, nome: r.nome } : { ok: false, erro: `Cliquei em ${r.nome}, mas o jogo ainda não mudou de local. Ele pode estar a caminho ou pedindo uma confirmação na tela do PC.` };
   }
-  // ---------- 2c'') Time e pokémon principal, quando você confirma no celular ----------
+  // ---------- 2c'') Time, pokémon principal e regras das pokébolas, quando você confirma no celular ----------
   // Este trecho roda no mundo da página. Ele acha, nos arquivos que o jogo já carregou, o serviço que guarda o estado
   // (a classe com pokeAction e dispatch) e pega a instância na próxima mensagem que chega. Dali lê o time e a caixa, e
   // manda a troca pela mesma função que os botões da janela Equipe chamam: um set-active (Mandar pra campo) ou um
   // party-set (Confirmar do montador de time). HP, DPS e Força saem das funções do próprio jogo, e as regras da sinergia
   // e dos combos também são lidas dele. O que não for achado fica de fora, sem palpite.
+  // As regras das pokébolas são a lista `bolas` do estado, na ordem em que o jogo tenta, e vão inteiras num pedido
+  // "bolas", o mesmo da janela Poké Balls. Só as 3 primeiras ficam na barra. Cada uma: { bola, on, ou: [[condição, ...], ...] }.
   function timeGancho() {
     const MARCA = Symbol.for('pokedeck.time.gancho');
     if (window[MARCA]) return;
     window[MARCA] = true;
     let jogo = null, cls = null, ocupado = false;
-    const f = { hp: null, dps: null, forca: null, ativos: null, teto: null, especies: null, combos: null, degraus: null, premios: null, dexMax: null };
+    const f = { hp: null, dps: null, forca: null, ativos: null, teto: null, especies: null, combos: null, degraus: null, premios: null, dexMax: null,
+      bolas: null, vezes: null, preco: null, chance: null, somaChance: null, bonus: null, selos: null, lider: null };
     const lidos = new Set(), contas = new WeakMap();
     const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
     async function ate(cond, ms) { const fim = Date.now() + ms; for (;;) { const r = cond(); if (r) return r; if (Date.now() > fim) return null; await dorme(150); } }
@@ -689,6 +692,7 @@ const { ipcRenderer, webFrame } = require('electron');
       for (const v of vals) {
         if (v && v.prototype && typeof v.prototype.pokeAction === 'function' && typeof v.prototype.dispatch === 'function') cls = v;
         else if (v instanceof Map && v.get('bulbasaur') && Array.isArray(v.get('bulbasaur').types)) f.especies = v;
+        else if (v && ['free', 'poke', 'great', 'ultra', 'master'].every((b) => v[b] && typeof v[b].name === 'string' && 'price' in v[b])) f.bolas = v;
         else if (lista(v) && v.every((x) => x && x.id && Number.isFinite(x.pct) && lista(x.need))) f.combos = v;
         else if (v && lista(v.degraus) && v.degraus.every((x) => x.n > 0 && x.bonus > 0)) f.degraus = v.degraus;
         else if (v && v.fire && v.water && typeof v.fire.k === 'string' && lista(v.fire.v)) f.premios = v;
@@ -698,6 +702,13 @@ const { ipcRenderer, webFrame } = require('electron');
         if (/^function [\w$]+\(([\w$]+),([\w$]+)=\[\]\)\{return [\w$]+\(\1\)\*[\w$]+\(\1\.sp,\2\)\}$/.test(s)) f.forca = v;
         if (/^function [\w$]+\([\w$]+\)\{return Math\.min\([\w$]+,[\w$]+\([\w$]+\)\.reduce\(.*\.pct,0\)\)\}$/.test(s)) f.teto = v;
         if (/new Set\(/.test(s) && /\.dex<=/.test(s) && /\.need,/.test(s)) f.ativos = v;
+        if (/^function [\w$]+\(([\w$]+)\)\{return [\w$]+\[\1\]\/[\w$]+\.free\}$/.test(s)) f.vezes = v;
+        if (/^function [\w$]+\(([\w$]+),([\w$]+)\)\{return Math\.round\(\1\*[\w$]+\(\2\)\.bola\*1e3\)\/1e3\}$/.test(s)) f.preco = v;
+        if (v.length === 4 && /\{if\([\w$]+==="master"\)return 1;/.test(s)) f.chance = v;
+        if (v.length === 3 && /\{return [\w$]+>=1\?1:Math\.min\(\.98,/.test(s)) f.somaChance = v;
+        if (/\{xp:1,ouro:1,captura:1,bola:1,/.test(s)) f.bonus = v;
+        if (/captura:[\w$]+\.length\*/.test(s)) f.selos = v;
+        if (v.length === 2 && /\.recLevel-/.test(s)) f.lider = v;
       }
       if (f.combos && vals.includes(f.combos)) {
         const dps = vals.filter((v) => /^function [\w$]+\(([\w$]+)\)\{return Math\.round\([\w$]+\(\1\)\)\}$/.test(func(v))), dex = vals.filter((v) => Number.isInteger(v) && v > 100);
@@ -712,7 +723,7 @@ const { ipcRenderer, webFrame } = require('electron');
         if (lidos.has(u)) continue;
         let txt = ''; try { txt = await (await fetch(u, { cache: 'force-cache' })).text(); } catch { continue; }
         lidos.add(u);
-        if (!/pokeAction\(|name:"Bulbasaur"|need:\[\["/.test(txt)) continue;
+        if (!/pokeAction\(|name:"Bulbasaur"|need:\[\["|==="master"\)return 1;/.test(txt)) continue;
         try { olhar(await import(u)); } catch {}
       }
       if (cls && !jogo) {
@@ -785,18 +796,69 @@ const { ipcRenderer, webFrame } = require('electron');
       }
       return { ok: true };
     }
+    // ---------- Regras das pokébolas ----------
+    const CONDICOES = { nv: [1, 200], rar: [0, 5], tier: [0, 4], shiny: null, nova: null, so: null, nao: null }; // com o menor e o maior número de cada uma
+    const NA_BARRA = 3, MAX_REGRAS = 3, MAX_CONDICOES = 5, MAX_ESPECIES = 20;
+    const copia = (l) => l.map((b) => ({ bola: b.bola, on: b.on === true, ou: b.ou.map((g) => g.map((c) => ({ ...c }))) }));
+    // Duas listas iguais dão o mesmo texto, qualquer que seja a ordem dos campos de cada condição.
+    const texto = (l) => JSON.stringify(l.map((b) => [b.bola, b.on === true, b.ou.map((g) => g.map((c) => (c.t in CONDICOES ? [c.t, c.t === 'nv' ? c.op === 'le' : 0, c.v ?? 0, c.sp || []] : Object.entries(c).sort())))]));
+    // A chance de cada bola nesta caçada, com a mesma conta da janela do jogo: a média dos níveis que aparecem nela.
+    function chances(s, bola, sp) {
+      if (!f.chance || !f.somaChance || !f.bonus || !f.selos || !(s.cacadaLv > 0)) return null;
+      return tenta(() => {
+        const agora = Date.now(), nivel = Math.min(100, Math.floor(jogo.playerStats().level)), vezes = f.bonus(s).captura * (1 + f.selos(s, agora).captura), niveis = [];
+        for (let n = Math.max(1, Math.round(s.cacadaLv * 0.85)); n <= s.cacadaLv; n++) niveis.push(Math.min(n, nivel));
+        const r = niveis.reduce((t, n) => t + (bola === 'master' ? 1 : f.somaChance(Math.min(0.98, f.chance(sp, bola, false, n) * vezes), s.live, agora)), 0) / niveis.length;
+        return Number.isFinite(r) ? Math.round(r * 1000) / 10 : null;
+      });
+    }
+    function lerBolas() {
+      const s = estado(), cacada = daCacada(), info = {}, eles = cacada ? [...new Set(cacada.eles)] : [];
+      if (!lista(s.bolas)) return erro('Não achei as regras das pokébolas no jogo. O PokeDeck precisa de uma atualização.');
+      for (const { bola } of s.bolas) {
+        const b = f.bolas && f.bolas[bola], tem = tenta(() => (bola === 'master' ? s.balls.master : (s.ganhas || {})[bola])) || 0;
+        info[bola] = { nome: b ? b.name : bola, vezes: f.vezes && tenta(() => f.vezes(bola)), preco: b && b.price !== null && f.preco ? tenta(() => f.preco(b.price, s)) : null, tem };
+      }
+      const l = f.lider && tenta(() => f.lider(jogo.playerStats().level, s.badges));
+      return {
+        ok: true, bolas: copia(s.bolas), info, ouro: numero(tenta(() => jogo.inventory().gold)), reserva: l && l.feeGold > 0 ? { ouro: l.feeGold, lider: String(l.leader) } : null,
+        cacada: cacada && { nome: cacada.nome, eles: eles.map((sp) => ({ sp, chances: Object.fromEntries(s.bolas.map(({ bola }) => [bola, chances(s, bola, sp)])) })) },
+      };
+    }
+    // O servidor joga fora, sem avisar, a condição que não entende. Então aqui só passa o que ele guarda do jeito que foi escrito.
+    function condicaoOk(c, antes) {
+      if (!c || typeof c !== 'object') return false;
+      if (!Object.hasOwn(CONDICOES, c.t)) return antes.some((x) => texto([{ bola: '', ou: [[x]] }]) === texto([{ bola: '', ou: [[c]] }])); // uma condição nova do jogo só pode ficar como estava
+      const faixa = CONDICOES[c.t];
+      if (faixa) return Number.isInteger(c.v) && c.v >= faixa[0] && c.v <= faixa[1] && (c.t !== 'nv' || c.op === 'ge' || c.op === 'le');
+      return c.t !== 'so' && c.t !== 'nao' ? true : lista(c.sp) && c.sp.length <= MAX_ESPECIES && new Set(c.sp).size === c.sp.length && c.sp.every((sp) => typeof sp === 'string' && (!f.especies || f.especies.has(sp)));
+    }
+    async function mudarBolas(novas, antes) {
+      const s = estado(), INVALIDA = 'Essas regras têm alguma coisa que o jogo não aceita. Abra de novo e refaça.';
+      if (!lista(s.bolas)) return erro('Não achei as regras das pokébolas no jogo. O PokeDeck precisa de uma atualização.');
+      if (texto(s.bolas) !== texto(antes)) return erro('As regras mudaram no jogo enquanto você escolhia. Abra de novo e confira.');
+      const era = new Map(s.bolas.map((b) => [b.bola, b]));
+      if (novas.length !== era.size || new Set(novas.map((b) => b.bola)).size !== era.size || novas.some((b) => !era.has(b.bola))) return erro(INVALIDA);
+      if (novas.some((b, i) => (b.on && i >= NA_BARRA) || b.ou.length > MAX_REGRAS || b.ou.some((g) => !g.length || g.length > MAX_CONDICOES || new Set(g.map((c) => c && c.t)).size !== g.length || !g.every((c) => condicaoOk(c, era.get(b.bola).ou.flat()))))) return erro(INVALIDA);
+      if (texto(novas) !== texto(antes)) {
+        jogo.pokeAction({ op: 'bolas', bolas: copia(novas) });
+        if (!await ate(() => texto(estado().bolas) === texto(novas), 10000)) return erro('O jogo não confirmou a mudança. Veja a janela Poké Balls no PC antes de tentar de novo.');
+      }
+      return { ok: true };
+    }
     async function atender(p) {
       if (!estado()) await achar();
-      if (!estado()) return erro(jogo ? 'O jogo ainda não carregou o time dessa conta. Tente de novo em alguns segundos.' : 'Não consegui ler o time no jogo. Tente de novo; se continuar, o PokeDeck precisa de uma atualização.');
+      if (!estado()) return erro(jogo ? 'O jogo ainda não carregou o time dessa conta. Tente de novo em alguns segundos.' : 'Não consegui ler os dados dessa conta no jogo. Tente de novo; se continuar, o PokeDeck precisa de uma atualização.');
       if (p.op === 'ler') return ler();
+      if (p.op === 'bolas-ler') return lerBolas();
       if (ocupado) return erro('Essa conta ainda está fazendo a troca anterior.');
       if (jogo.socket && jogo.socket.connected === false) return erro('A conexão dessa conta com o jogo caiu. Tente de novo.');
       ocupado = true;
-      try { return p.op === 'campo' ? await campo(p.uid) : await time(p.uids, p.antes); } finally { ocupado = false; }
+      try { return p.op === 'campo' ? await campo(p.uid) : p.op === 'bolas' ? await mudarBolas(p.bolas, p.antes) : await time(p.uids, p.antes); } finally { ocupado = false; }
     }
     document.addEventListener('pokedeck:time:q', async (e) => {
       let p, r; try { p = JSON.parse(e.detail); } catch { return; }
-      try { r = await atender(p); } catch { r = erro('O jogo mudou a parte do time. O PokeDeck precisa de uma atualização.'); }
+      try { r = await atender(p); } catch { r = erro('O jogo mudou por dentro nessa parte. O PokeDeck precisa de uma atualização.'); }
       document.dispatchEvent(new CustomEvent('pokedeck:time:r', { detail: JSON.stringify({ n: p.n, r }) }));
     });
   }

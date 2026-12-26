@@ -536,6 +536,12 @@ async function timeDoCelular(id) {
 }
 const mudarPrincipal = (id, uid) => pedirPagina(id, 'time', { op: 'campo', uid }, 45000);
 const mudarTime = (id, uids, antes) => pedirPagina(id, 'time', { op: 'time', uids, antes }, 45000);
+// As regras das pokébolas de uma conta, com os nomes das espécies pra tela.
+async function bolasDoCelular(id) {
+  const r = await pedirPagina(id, 'time', { op: 'bolas-ler' }, 40000);
+  return r.ok ? { ...r, especies: tipos.dados().especies.map((e) => [e[0], e[2]]) } : r;
+}
+const mudarBolas = (id, bolas, antes) => pedirPagina(id, 'time', { op: 'bolas', bolas, antes }, 45000);
 const cacadasDoCelular = () => contasDoMini().map((a) => ({
   id: a.id, nome: a.nome, agora: a.local && !a.aviso ? { local: a.local, xph: a.xph } : null,
   recordes: Object.values(recordesDa(a.id)).sort((x, y) => y.xph - x.xph).map(({ local, xph, pokemon, nivel, shiny, img, quando }) => ({ local, xph, pokemon, nivel, shiny, img, quando })),
@@ -1465,7 +1471,7 @@ app.whenReady().then(() => {
   mini = criarMini({ BrowserWindow, screen, ipcMain, config: () => config, saveConfig, contas: contasDoMini, abrirConta: irParaConta, abrirApp: showWin, mudou: pushState, icone: fs.existsSync(ICON) ? ICON : undefined });
   celular = criarCelular({
     config: () => config, saveConfig, mudou: pushState, anotarErro, painel: painelDoCelular, bonequinho: bonequinhoDaConta, resumo: resumoDoCelular, cacadas: cacadasDoCelular,
-    capturas: capturas.buscar, ficha: fichaDaCaptura, quantas: (conta) => capturas.quantas({ conta }), zerar: zerarCapturas, readJson, writeJson, notify, rotas: rotasDoCelular, trocar: trocarPeloCelular, time: timeDoCelular, nota: notaDe, principal: mudarPrincipal, mudarTime, soEmCasa: true,
+    capturas: capturas.buscar, ficha: fichaDaCaptura, quantas: (conta) => capturas.quantas({ conta }), zerar: zerarCapturas, readJson, writeJson, notify, rotas: rotasDoCelular, trocar: trocarPeloCelular, time: timeDoCelular, nota: notaDe, principal: mudarPrincipal, mudarTime, bolas: bolasDoCelular, mudarBolas, soEmCasa: true,
   });
   createWindow();
   celular.aplicar();

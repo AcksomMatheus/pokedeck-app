@@ -55,7 +55,7 @@ function conselho(a) {
     ? `<p class="conselho trocar"><b>Vale mudar pra ${esc(alvo.local)}: +${c.pct}% de XP</b><small>${com}</small></p>`
     : `<p class="conselho ficar"><b>Continue aqui</b><small>O melhor dos outros locais é ${com}</small></p>`;
 }
-const botaoTrocar = (a) => `<div class="duas"><button class="btn fraco trocar" data-time="${esc(a.id)}">Time e status</button>${podeTrocar ? `<button class="btn fraco trocar" data-trocar="${esc(a.id)}">Trocar de rota</button>` : ''}</div>`;
+const botaoTrocar = (a) => `<div class="duas"><button class="btn fraco trocar" data-time="${esc(a.id)}">Time e status</button><button class="btn fraco trocar" data-bolas="${esc(a.id)}">Pokébolas</button>${podeTrocar ? `<button class="btn fraco trocar" data-trocar="${esc(a.id)}">Trocar de rota</button>` : ''}</div>`;
 
 // ---------- Cenas ----------
 // Figuras, fundos e ícones são os do próprio jogo, baixados do site dele.
@@ -381,7 +381,7 @@ $('#r-sim').addEventListener('click', async () => {
 });
 $('#r-fechar').addEventListener('click', () => $('#rotas').close());
 $('#rotas').addEventListener('close', () => { trocaDe = null; });
-document.querySelector('main').addEventListener('click', (e) => { const b = e.target.closest('[data-trocar]'); if (b) abrirRotas(b.dataset.trocar); const t = e.target.closest('[data-time]'); if (t) Time.abrir(t.dataset.time); const v = e.target.closest('[data-skin]'); if (v) abrirSkin(skins.get(v.dataset.skin)); });
+document.querySelector('main').addEventListener('click', (e) => { const b = e.target.closest('[data-trocar]'); if (b) abrirRotas(b.dataset.trocar); const t = e.target.closest('[data-time]'); if (t) Time.abrir(t.dataset.time); const p = e.target.closest('[data-bolas]'); if (p) Bolas.abrir(p.dataset.bolas); const v = e.target.closest('[data-skin]'); if (v) abrirSkin(skins.get(v.dataset.skin)); });
 
 // ---------- Resumo do dia ----------
 $('#d-hora').innerHTML += Array.from({ length: 24 }, (_, h) => `<option value="${h}">às ${h}h</option>`).join('');

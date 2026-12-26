@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/ficha.css">
 <link rel="stylesheet" href="/time.css">
+<link rel="stylesheet" href="/bolas.css">
 </head>
 <body>
 <div id="abrindo" role="status" aria-label="Abrindo o PokeDeck"><i class="bola"></i></div>
@@ -66,6 +67,11 @@
   <div id="tm-rola"><p id="tm-msg" role="status"></p><div id="tm-corpo"></div></div>
   <div id="tm-pe" hidden></div>
 </dialog>
+<dialog id="bolas" aria-labelledby="bl-titulo">
+  <div class="r-topo"><h2 id="bl-titulo">Pokébolas</h2><button class="fechar" id="bl-fechar">Fechar</button></div>
+  <div id="bl-rola"><p id="bl-msg" role="status"></p><div id="bl-corpo"></div></div>
+  <div id="bl-pe" hidden></div>
+</dialog>
 <dialog id="resumo" aria-labelledby="d-titulo">
   <div class="r-topo"><h2 id="d-titulo">Resumo do dia</h2><button class="fechar" id="d-fechar">Fechar</button></div>
   <div id="d-dias"><button id="d-antes" aria-label="Dia anterior"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><b id="d-dia"></b><button id="d-depois" aria-label="Dia seguinte"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
@@ -86,5 +92,6 @@
 <script src="/cacada.js"></script>
 <script src="/app.js"></script>
 <script src="/time.js"></script>
+<script src="/bolas.js"></script>
 </body>
 </html>
