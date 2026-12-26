@@ -55,7 +55,7 @@ window.Extras = (() => {
     const l = [];
     if (k.candy) l.push([`${JOGO}/pokemon/ui/rare-candy.png`, `×${n0(k.candy)}`, 'Doce Raro']);
     for (const b of ['master', 'ultra', 'great', 'poke', 'free']) if (k.bolas && k.bolas[b]) l.push([item(b === 'free' ? 'poke_ball' : `${b}_ball`), `×${n0(k.bolas[b])}`, BOLAS[b]]);
-    if (k.gold) l.push([item('pokedolar'), n0(k.gold), 'PokeGold']);
+    if (k.gold) l.push([`${JOGO}/ui/ico-b/ui-moeda.png`, n0(k.gold), 'PokeGold']);
     if (k.xp) l.push([item('exp_share'), `+${n0(k.xp)}`, 'XP de treinador']);
     if (k.xpDias) l.push([item('lucky_egg'), '+30%', `XP por ${plural(k.xpDias, 'dia', 'dias')}`]);
     if (k.shinyDias) l.push([item('shiny_charm'), '+30%', `Shiny por ${plural(k.shinyDias, 'dia', 'dias')}`]);
@@ -143,7 +143,7 @@ window.Extras = (() => {
     dizer('');
     corpo.innerHTML = `<h2 class="tm-pergunta">Mandar ${plural(s.length, 'pokémon', 'pokémon')} de ${esc(contaDe(conta).nome)} pro Prof. Carvalho?</h2>
       <div class="ex-envio">${[...esp].sort((a, b) => b[1] - a[1]).slice(0, 24).map(([sp, n], i) => `<span style="--n:${i}">${mini(sp)}<small>${n > 1 ? `×${n}` : ''}</small></span>`).join('')}${esp.size > 24 ? `<span><small>e mais ${plural(esp.size - 24, 'espécie', 'espécies')}</small></span>` : ''}</div>
-      <div class="ex-ganho">${px(item('pokedolar'))}<b>+${n0(ganho)}</b><small>PokeGold${d.bolsa ? `, já com ${n0(d.bolsa)} do primeiro envio` : ''}</small></div>
+      <div class="ex-ganho">${px(`${JOGO}/ui/ico-b/ui-moeda.png`)}<b>+${n0(ganho)}</b><small>PokeGold${d.bolsa ? `, já com ${n0(d.bolsa)} do primeiro envio` : ''}</small></div>
       <p class="tm-aviso">Eles não voltam. Depois de confirmar, não dá pra desfazer.</p>
       ${bons ? `<p class="tm-aviso">Tem ${plural(bons, 'pokémon', 'pokémon')} de Tier A ou B no meio.</p>` : ''}${cuidado ? `<p class="tm-aviso">Tem ${plural(cuidado, 'pokémon', 'pokémon')} com apelido ou melhor que o do seu time.</p>` : ''}
       <p class="tm-nota">O PC fica com ${n0(d.n - s.length)} de ${n0(d.max)}.</p>`;
