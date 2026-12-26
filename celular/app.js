@@ -220,9 +220,9 @@ function desenharAgora(d) {
     el.querySelector('.eta').textContent = a.eta ? `próximo nível em ${a.etaAprox ? '~' : ''}${a.eta}` : '';
     por(el.querySelector('.resto'), `${conselho(a)}
     <div class="numeros"><div>${figura('poke_ball')}<b>${n0(a.hoje.capturas)}</b><small>capturas</small></div><div class="${a.shinys ? 'tem' : ''}">${figura('shiny_charm')}<b>${n0(a.shinys)}</b><small>shinys</small></div><div>${figura('lucky_egg')}<b>${curto(a.hoje.xp)}</b><small>XP hoje</small></div><div><i class="relogio"></i><b>${horas(a.hoje.ms)}</b><small>jogadas</small></div></div>`);
-    por(el.querySelector('.acao'), atalhosDaConta(a, a.local, Extras.atalhos(a)) + Extras.alerta(a));
+    por(el.querySelector('.acao'), atalhosDaConta(a, a.local, Bestiario.atalho(a) + Extras.atalhos(a) + Venda.atalhos(a) + Regras.atalhos(a)) + Extras.alerta(a));
   });
-  por($('#metas'), d.metas.length ? `<h2>Metas</h2>${d.metas.map((m) => `<div class="meta${m.cumprida ? ' feita' : ''}"><p><b>${esc(m.descricao)}</b><em>${m.cumprida ? '✓ cumprida' : `${Math.floor(m.pct * 100)}%`}</em></p>${m.conta ? `<small>${esc(m.conta)}</small>` : ''}<div class="barra"><i style="width:${Math.round(m.pct * 100)}%"></i><img src="${JOGO}/pokemon/gba/items/poke_ball.png" alt="" style="left:min(${Math.round(m.pct * 100)}%, 100% - 10px)"></div></div>`).join('')}` : '');
+  por($('#metas'), d.metas.length ? `<h2>Metas</h2>${d.metas.map((m) => `<div class="meta${m.cumprida ? ' feita' : ''}"><p><b>${esc(m.descricao)}</b><em>${m.cumprida ? '✓ cumprida' : `${Math.floor(m.pct * 100)}%`}</em></p>${m.conta ? `<small>${esc(m.conta)}</small>` : ''}<div class="barra"><i style="width:${Math.round(m.pct * 100)}%"></i><img src="${JOGO}/pokemon/gba/items/poke_ball.png" alt="" style="left:min(${Math.round(m.pct * 100)}%, 100% - 10px)"></div>${Bestiario.daLista(m)}</div>`).join('')}` : '');
 }
 
 // ---------- Caçadas ----------
@@ -231,7 +231,7 @@ function desenharCacadas(d) {
   $('#p-cacadas').innerHTML = d.contas.map((c) => {
     const eu = (contas.find((x) => x.id === c.id) || {}).eu, local = c.agora && c.agora.local;
     return `<article class="conta lugares"><div class="onde" style="${fundoDe(local)}">${eu && eu.sp ? mini(eu.sp) : ''}<div class="cresce"><b>${esc(c.nome)}</b><small>${local ? `${esc(local)}, agora` : 'Sem caçada'}</small></div>${c.agora ? `<div class="dir"><b>${c.agora.xph ? curto(c.agora.xph) : 'medindo'}</b><small>XP/h</small></div>` : ''}</div>
-    <div class="dados">${c.recordes.length ? `<h3>Seus melhores locais</h3>${c.recordes.map((r, i) => `<div class="linha">${foto(r.img)}<div class="cresce"><b>${i < 3 ? `<i class="posto p${i + 1}">${i + 1}</i>` : ''}${esc(r.local)}</b><small>${r.shiny ? '✦ ' : ''}${esc(r.pokemon)}${r.nivel ? ` ${esc(r.nivel)}` : ''}</small><span class="barra"><i style="width:${Math.max(4, Math.round((r.xph / c.recordes[0].xph) * 100))}%"></i></span></div><div class="dir"><b>${curto(r.xph)}</b><small>${quando(r.quando)}</small></div></div>`).join('')}` : '<p class="vazio">Nenhum recorde ainda. Um local entra aqui depois de 1 hora seguida de caçada com o mesmo pokémon.</p>'}${atalhosDaConta(c, local)}</div></article>`;
+    <div class="dados">${c.recordes.length ? `<h3>Seus melhores locais</h3>${c.recordes.some((r) => r.antigo) ? '<p class="nota-antigo">A 0.56 do jogo mudou o XP das caçadas. Cace 1 hora nos locais marcados pra medir de novo.</p>' : ''}${c.recordes.map((r, i) => `<div class="linha${r.antigo ? ' antigo' : ''}">${foto(r.img)}<div class="cresce"><b>${i < 3 && !r.antigo ? `<i class="posto p${i + 1}">${i + 1}</i>` : ''}${esc(r.local)}</b><small>${r.shiny ? '✦ ' : ''}${esc(r.pokemon)}${r.nivel ? ` ${esc(r.nivel)}` : ''}${r.antigo ? ' · antes da 0.56' : ''}</small><span class="barra"><i style="width:${Math.max(4, Math.round((r.xph / Math.max(...c.recordes.map((y) => y.xph))) * 100))}%"></i></span></div><div class="dir"><b>${curto(r.xph)}</b><small>${quando(r.quando)}</small></div></div>`).join('')}` : '<p class="vazio">Nenhum recorde ainda. Um local entra aqui depois de 1 hora seguida de caçada com o mesmo pokémon.</p>'}${atalhosDaConta(c, local)}</div></article>`;
   }).join('');
 }
 
@@ -359,10 +359,10 @@ function cartaoDaRota(x, melhor) {
   const face = x.pokemon[0], livre = x.pode && !x.aqui, fechada = !x.pode && !x.aqui;
   return `<button class="rota${x.aqui ? ' aqui' : fechada ? ' fechada' : ''}" data-rota="${esc(x.id)}"${livre ? '' : ' disabled'}>
     <span class="vista" style="${fundoDe(x.nome, x.tipos[0] && x.tipos[0].id)}">${face ? `<img src="${esc(sprite(face.sp))}" alt="" loading="lazy">` : '<span class="oculto">?</span>'}${x.nivel ? `<em>${esc(x.nivel)}</em>` : ''}</span>
-    <span class="info"><b>${esc(x.nome)}</b>${x.aqui || fechada ? `<small>${esc(x.aqui ? 'você está aqui' : x.falta || x.texto || 'bloqueada')}</small>` : ''}${tiposDa(x)}${sinaisDa(x)}${x.xph ? `<span class="rec">${x === melhor ? '★ Seu melhor aqui na região' : 'Seu recorde'}: ${curto(x.xph)} XP/h</span>` : ''}${x.pokemon.length > 1 ? `<span class="fila" aria-hidden="true">${x.pokemon.slice(0, 7).map((p) => mini(p.sp)).join('')}</span>` : ''}</span></button>`;
+    <span class="info"><b>${esc(x.nome)}</b>${x.aqui || fechada ? `<small>${esc(x.aqui ? 'você está aqui' : x.falta || x.texto || 'bloqueada')}</small>` : ''}${tiposDa(x)}${sinaisDa(x)}${x.xph ? `<span class="rec${x.antigo ? ' antigo' : ''}">${x === melhor ? '★ Seu melhor aqui na região' : x.antigo ? 'Antes da 0.56' : 'Seu recorde'}: ${curto(x.xph)} XP/h</span>` : ''}${x.pokemon.length > 1 ? `<span class="fila" aria-hidden="true">${x.pokemon.slice(0, 7).map((p) => mini(p.sp)).join('')}</span>` : ''}</span></button>`;
 }
 function listarRotas() {
-  const q = semAcento($('#r-busca').value.trim()), melhor = rotas.reduce((m, x) => (x.xph && (!m || x.xph > m.xph) ? x : m), null);
+  const q = semAcento($('#r-busca').value.trim()), melhor = rotas.reduce((m, x) => (x.xph && !x.antigo && (!m || x.xph > m.xph) ? x : m), null);
   const serve = (x) => (!filtro || x.tipos.some((t) => t.id === filtro)) && (!q || [x.nome, ...x.tipos.map((t) => t.nome), ...x.pokemon.map((p) => p.nome)].some((n) => semAcento(n).includes(q)));
   const l = rotas.filter(serve), grupo = (titulo, r) => (r.length ? `${titulo ? `<h3>${titulo}</h3>` : ''}${r.map((x) => cartaoDaRota(x, melhor)).join('')}` : '');
   $('#r-lista').innerHTML = grupo('', l.filter((x) => x.aqui)) + grupo('Pode ir agora', l.filter((x) => x.pode && !x.aqui)) + grupo('Bloqueadas', l.filter((x) => !x.pode && !x.aqui)) || '<p class="vazio">Nenhuma rota com essa busca.</p>';
@@ -395,7 +395,7 @@ $('#r-sim').addEventListener('click', async () => {
 });
 $('#r-fechar').addEventListener('click', () => $('#rotas').close());
 $('#rotas').addEventListener('close', () => { trocaDe = null; });
-document.querySelector('main').addEventListener('click', (e) => { const b = e.target.closest('[data-trocar], [data-melhor]'); if (b) abrirRotas(b.dataset.trocar || b.dataset.melhor); const t = e.target.closest('[data-time]'); if (t) Time.abrir(t.dataset.time); const p = e.target.closest('[data-bolas]'); if (p) Bolas.abrir(p.dataset.bolas); const x = e.target.closest('[data-extra], [data-premios]'); if (x) Extras.abrir(x.dataset.extra || 'premios', x.dataset.conta); const v = e.target.closest('[data-skin]'); if (v) abrirSkin(skins.get(v.dataset.skin)); });
+document.querySelector('main').addEventListener('click', (e) => { const b = e.target.closest('[data-trocar], [data-melhor]'); if (b) abrirRotas(b.dataset.trocar || b.dataset.melhor); const t = e.target.closest('[data-time]'); if (t) Time.abrir(t.dataset.time); const p = e.target.closest('[data-bolas]'); if (p) Bolas.abrir(p.dataset.bolas); const rg = e.target.closest('[data-regras]'); if (rg) Regras.abrir(rg.dataset.regras, rg.dataset.conta); const x = e.target.closest('[data-extra], [data-premios]'); if (x) Extras.abrir(x.dataset.extra || 'premios', x.dataset.conta); const v = e.target.closest('[data-skin]'); if (v) abrirSkin(skins.get(v.dataset.skin)); });
 
 // ---------- Resumo do dia ----------
 $('#d-hora').innerHTML += Array.from({ length: 24 }, (_, h) => `<option value="${h}">às ${h}h</option>`).join('');

@@ -120,13 +120,13 @@ function evoPorSemana(dias) {
 }
 function evoHeroi(dd) {
   const total = evoTotal(dd.dias, 'xp');
-  const rec = Object.values(recordes).filter((r) => (dd.conta ? r.contaId === dd.conta : state.accounts.some((a) => a.id === r.contaId))).sort((a, b) => b.xph - a.xph)[0];
+  const rec = Object.values(recordes).filter((r) => (dd.conta ? r.contaId === dd.conta : state.accounts.some((a) => a.id === r.contaId))).sort(porRitmo)[0];
   const dif = dd.antes > 0 ? Math.round((total / dd.antes - 1) * 100) : null;
   const nome = { 7: 'nos últimos 7 dias', 30: 'nos últimos 30 dias', 90: 'nos últimos 90 dias', 365: 'no último ano' }[evoDias];
   return `<div class="evo-palco">${rec && imgOk(rec.img) ? `<img src="${esc(rec.img)}" alt="">` : '<span class="ball"></span>'}<i></i></div>
     <div class="evo-total"><small>XP ganho ${nome}</small><b data-conta="${total}">${nf(total)}</b>
       ${dif === null ? '' : `<span class="evo-dif ${dif >= 0 ? 'sobe' : 'desce'}">${dif >= 0 ? '▲' : '▼'} ${nf(Math.abs(dif))}% a ${dif >= 0 ? 'mais' : 'menos'} que ${evoDias === 365 ? 'no ano anterior' : `nos ${evoDias} dias anteriores`}</span>`}
-      ${rec ? `<span class="evo-rec">${rec.shiny ? '✦ ' : ''}<b>${esc(rec.pokemon)}</b> tem o seu melhor ritmo: ${nf(rec.xph)} XP/h em ${esc(rec.local)}</span>` : ''}</div>`;
+      ${rec ? `<span class="evo-rec">${rec.shiny ? '✦ ' : ''}<b>${esc(rec.pokemon)}</b> ${rec.antigo ? 'tinha' : 'tem'} o seu melhor ritmo${rec.antigo ? ' antes da 0.56' : ''}: ${nf(rec.xph)} XP/h em ${esc(rec.local)}</span>` : ''}</div>`;
 }
 function evoNumeros(dd) {
   const total = evoTotal(dd.dias, 'xp'), ms = evoTotal(dd.dias, 'ms'), jogados = dd.dias.filter((x) => x.ms > 0).length;

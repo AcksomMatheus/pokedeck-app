@@ -237,6 +237,9 @@ function renderToolbar() {
 }
 
 // ---------- Recordes ----------
+// Os de agora primeiro. Os de antes da 0.56 do jogo, que mudou o XP das caçadas, ficam marcados e no fim.
+const porRitmo = (a, b) => !!a.antigo - !!b.antigo || b.xph - a.xph;
+const seloAntigo = (r) => (r.antigo ? ' <span class="rec-antigo" title="A 0.56 do Pokehunt mudou o XP das caçadas. Cace 1 hora aqui com o mesmo pokémon e o recorde novo entra no lugar.">antes da 0.56</span>' : '');
 // Nome de agora da conta do recorde (o recorde guarda o nome da época, para conta já removida).
 function nomeConta(r) {
   const a = state && state.accounts.find((x) => x.id === r.contaId);
@@ -256,7 +259,7 @@ function renderRecordes() {
   const th = (c, t) => `<th data-col="${c}">${t}${col === c ? (dir < 0 ? ' ▾' : ' ▴') : ''}</th>`;
   $('#rec-tbl').innerHTML = `<thead><tr>${th('local', 'Local')}${th('xph', 'XP/h')}<th></th>${th('pokemon', 'Pokémon em campo')}${th('minutos', 'Sessão')}${th('conta', 'Conta')}${th('quando', 'Quando')}<th></th></tr></thead><tbody>${
     lista.length
-      ? lista.map((r) => `<tr><td><b>${esc(r.local)}</b></td><td class="num">${nf(r.xph)}</td><td><div class="bar"><i style="width:${Math.round((r.xph / max) * 100)}%"></i></div></td>
+      ? lista.map((r) => `<tr${r.antigo ? ' class="antigo"' : ''}><td><b>${esc(r.local)}</b>${seloAntigo(r)}</td><td class="num">${nf(r.xph)}</td><td><div class="bar"><i style="width:${Math.round((r.xph / max) * 100)}%"></i></div></td>
         <td><span class="pk">${imgOk(r.img) ? `<img src="${esc(r.img)}" alt="">` : ''}${r.shiny ? '✦ ' : ''}${esc(r.pokemon)} <span class="dim">${esc(r.nivel || '')}</span></span></td>
         <td>${nf(r.minutos)} min</td><td>${esc(r.conta || '—')}</td><td class="dim">${r.quando ? fmtData(r.quando) : '—'}</td>
         <td><button class="icon-btn" data-del="${esc(r.k)}" title="Apagar este recorde">✕</button></td></tr>`).join('')
@@ -390,7 +393,7 @@ function dadosWrapped(tipo, contaId) {
   const fav = topLocais(tot.locais, 1)[0] || null;
   const melhorDia = Object.entries(porDia).sort((a, b) => b[1] - a[1])[0] || null;
   const ini = p.ini.getTime(), fim = p.fim.getTime() + 86400000;
-  const rec = Object.values(recordes).filter((r) => r.quando >= ini && r.quando < fim && (!contaId || r.contaId === contaId)).sort((a, b) => b.xph - a.xph)[0] || null;
+  const rec = Object.values(recordes).filter((r) => r.quando >= ini && r.quando < fim && (!contaId || r.contaId === contaId)).sort(porRitmo)[0] || null;
   return { p, contas, tot, fav, melhorDia, rec, dias: dias.length };
 }
 function renderWrapped() {
@@ -408,7 +411,7 @@ function renderWrapped() {
     </div>
     <div class="wr-linhas">
       ${w.fav ? `<div><small>Local favorito</small><b>${esc(w.fav[0])}</b><span>${fmtHoras(w.fav[1])} caçando</span></div>` : ''}
-      ${w.rec ? `<div><small>Melhor recorde</small><b>${nf(w.rec.xph)} XP/h</b><span>${w.rec.shiny ? '✦ ' : ''}${esc(w.rec.pokemon)} ${esc(w.rec.nivel || '')} em ${esc(w.rec.local)}${!sel.value && nomeConta(w.rec) ? ` · ${esc(nomeConta(w.rec))}` : ''}</span></div>` : ''}
+      ${w.rec ? `<div><small>Melhor recorde</small><b>${nf(w.rec.xph)} XP/h</b><span>${w.rec.shiny ? '✦ ' : ''}${esc(w.rec.pokemon)} ${esc(w.rec.nivel || '')} em ${esc(w.rec.local)}${w.rec.antigo ? ' (antes da 0.56)' : ''}${!sel.value && nomeConta(w.rec) ? ` · ${esc(nomeConta(w.rec))}` : ''}</span></div>` : ''}
       ${w.melhorDia && w.melhorDia[1] > 0 ? `<div><small>Dia mais forte</small><b>${esc(fmtDia(w.melhorDia[0]))}</b><span>${nf(w.melhorDia[1])} XP</span></div>` : ''}
     </div>
     ${!sel.value && w.contas.length > 1 ? `<table class="wr-tbl"><tr><th>Conta</th><th>Horas</th><th>XP</th><th>Níveis</th><th>Shinys (pegos/vistos)</th></tr>${w.contas.map((c) => `<tr><td>${state.principal === c.id ? '★ ' : ''}${esc(c.nome)}</td><td>${fmtHoras(c.ms)}</td><td>${nf(c.xp)}</td><td>+${nf(c.niveis)}</td><td>${c.vistos ? `✦ ${nf(c.shinys)}/${nf(c.vistos)}${taxa(c.shinys, c.vistos)}` : '0'}</td></tr>`).join('')}</table>` : ''}
@@ -493,6 +496,7 @@ function renderAjustes() {
     sel('aj-tiervisto', state.avisos.tierS === false ? '' : state.avisos.tierMin || 'A', OPCOES_TIER, '★ Avisar quando aparecer', 'Notificação do Windows com som quando um selvagem desse tier entra na tela da caçada de uma das suas contas. No jogo o S é 1 em 4.096, o A 1 em 256, o B 1 em 16 e o C 1 em 4: com B ou C o aviso toca muito.'),
     sel('aj-tierpego', state.avisos.tierPego === false ? '' : state.avisos.tierMinPego || 'A', OPCOES_TIER, '★ Avisar quando capturar', 'Notificação do Windows com som quando uma das suas contas captura um pokémon desse tier. A escolha é separada da de cima.'),
     sw('aj-meta', state.avisos.meta !== false, 'Avisar quando cumprir uma meta', 'As metas são criadas na aba Metas.'),
+    sw('aj-bestiario', state.avisos.bestiario !== false, 'Avisar quando um nível do Bestiário ficar pronto', 'Uma vez por nível. O PokeDeck não resgata sozinho.'),
     sw('aj-caiu', state.avisos.caiu, 'Avisar se uma conta sair do jogo', 'Se a página da conta ficar 2 min sem mostrar o jogo.'),
     sw('aj-atalhos', state.atalhos, '⌨ Trocar de conta com Ctrl+1 a Ctrl+4', 'Na ordem das abas, com o PokeDeck na frente. No Destaque, põe a conta no lugar grande; se ela estiver numa janela solta, mostra essa janela.'),
     '<h2 class="sec">Mapa</h2>',
@@ -544,6 +548,7 @@ function renderAjustes() {
   $('#aj-tierpego').addEventListener('change', (e) => act('deck:settings', { avisos: e.target.value ? { tierPego: true, tierMinPego: e.target.value } : { tierPego: false } }));
   on('#aj-caiu', (v) => act('deck:settings', { avisos: { caiu: v } }));
   on('#aj-meta', (v) => act('deck:settings', { avisos: { meta: v } }));
+  on('#aj-bestiario', (v) => act('deck:settings', { avisos: { bestiario: v } }));
   on('#aj-atalhos', (v) => act('deck:settings', { atalhos: v }));
   on('#aj-tipos', (v) => act('deck:settings', { tiposNoJogo: v }));
   const miniMudar = (m) => act('deck:settings', { mini: m });

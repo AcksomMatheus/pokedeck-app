@@ -1,5 +1,6 @@
 // PokeDeck — metas.
-// Três tipos: chegar num nível, ganhar XP e capturar pokémon (de um tier pra cima, só shiny ou de uma espécie).
+// Quatro tipos: chegar num nível, ganhar XP, capturar pokémon (de um tier pra cima, só shiny ou de uma espécie) e chegar
+// num nível do Bestiário. A do Bestiário anda pelo total de capturas que o próprio jogo conta (bestiario.js).
 // XP e capturas podem valer por dia, por semana (segunda a domingo) ou até conseguir. Fica tudo em metas.json.
 // O jogo só conta quanto falta pro próximo nível, não o XP dos níveis seguintes. A "curva" guarda o tamanho de cada
 // nível que as suas contas já mostraram, e a previsão dos níveis de depois é uma estimativa em cima dela.
@@ -18,7 +19,7 @@ function fimDo(periodo, t = Date.now()) {
   return d.getTime();
 }
 
-function criarMetas({ readJson, writeJson, notify, account, contas, leituras, avisar, nomeDaEspecie, inicial, mudou }) {
+function criarMetas({ readJson, writeJson, notify, account, contas, leituras, avisar, nomeDaEspecie, inicial, mudou, bestiario = null, avisarBest = notify }) {
   const lido = readJson('metas.json', { metas: [], curva: {} });
   const metas = Array.isArray(lido.metas) ? lido.metas.filter((m) => m && m.id && m.alvo > 0) : [];
   const curva = lido.curva && typeof lido.curva === 'object' ? lido.curva : {};
@@ -37,25 +38,39 @@ function criarMetas({ readJson, writeJson, notify, account, contas, leituras, av
   function descrever(m) {
     if (m.tipo === 'nivel') return `Chegar no nível ${m.alvo}`;
     const n = m.alvo.toLocaleString('pt-BR'), quando = { dia: ' por dia', semana: ' por semana', sempre: '' }[m.periodo];
+    if (m.tipo === 'bestiario') return `Bestiário de ${nomeDaEspecie(m.sp)}: nível ${m.alvo}`;
     if (m.tipo === 'xp') return `Ganhar ${n} XP${quando}`;
     const oque = m.sp ? nomeDaEspecie(m.sp) : 'pokémon';
     return `Capturar ${n} ${oque}${m.shiny ? ' shiny' : ''}${m.tier ? ` Tier ${m.tier}${m.tier === 'S' ? '' : ' ou melhor'}` : ''}${quando}`;
   }
   function conferir(m) {
-    if (m.cumprida || m.feito < m.alvo) return;
+    if (m.cumprida || m.feito < (m.limite || m.alvo)) return;
     m.cumprida = Date.now(); m.vezes = (m.vezes || 0) + 1; sujo = true;
     salvar();
     const a = account(m.conta);
-    if (avisar()) notify('🏁 Meta cumprida!', `${a ? a.name : 'Todas as contas'}: ${descrever(m)}.`);
+    if (avisar() && m.tipo === 'bestiario') avisarBest('🏁 Meta do Bestiário cumprida!', `${a ? a.name : ''}: ${nomeDaEspecie(m.sp)}, nível ${m.alvo} pronto. Resgate por ${m.preco.toLocaleString('pt-BR')} PokeGold.`, `best-${m.conta}`);
+    else if (avisar()) notify('🏁 Meta cumprida!', `${a ? a.name : 'Todas as contas'}: ${descrever(m)}.`);
     mudou();
   }
   function somar(m, n) { virar(m); m.feito += n; sujo = true; conferir(m); }
 
   // ---------- O que chega das contas ----------
   function xp(id, n) { for (const m of metas) if (m.tipo === 'xp' && noEscopo(m, id)) somar(m, n); }
-  function tempo(id, ms) { for (const m of metas) if (m.tipo === 'captura' && noEscopo(m, id)) { virar(m); m.ms = (m.ms || 0) + ms; sujo = true; } }
+  function tempo(id, ms) { for (const m of metas) if ((m.tipo === 'captura' || (m.tipo === 'bestiario' && !m.cumprida)) && noEscopo(m, id)) { virar(m); m.ms = (m.ms || 0) + ms; sujo = true; } }
   const serve = (m, x) => noEscopo(m, x.c) && (!m.sp || m.sp === x.sp) && (!m.shiny || !!x.sh) && (!m.tier || TIERS.indexOf(x.tr) >= TIERS.indexOf(m.tier));
   function captura(x) { for (const m of metas) if (m.tipo === 'captura' && serve(m, x)) somar(m, 1); }
+  // O total de capturas de cada espécie, lido do jogo. Devolve as espécies de metas que se cumpriram agora e já avisaram.
+  function doBestiario(id, total) {
+    const feitas = new Set();
+    for (const m of metas) {
+      if (m.tipo !== 'bestiario' || m.conta !== id || m.cumprida) continue;
+      const n = total.get(m.sp) || 0;
+      if (n !== m.feito) { m.feito = n; sujo = true; }
+      conferir(m);
+      if (m.cumprida && avisar()) feitas.add(m.sp);
+    }
+    return feitas;
+  }
   // Nível com a fração do nível atual: 30,5 = no meio do caminho entre o 30 e o 31.
   const nivelDe = (l) => (l && l.logado && Number(l.nivel) > 0 ? Number(l.nivel) + (Number.isFinite(l.xpPct) ? Math.min(99, Math.max(0, l.xpPct)) / 100 : 0) : null);
   function leitura(id, l) {
@@ -101,6 +116,10 @@ function criarMetas({ readJson, writeJson, notify, account, contas, leituras, av
       if (m.alvo > atual + 1) { if (!t) return null; for (let n = atual + 1; n < m.alvo; n++) falta += t(n); }
       return { ms: (falta / r) * HORA, estimado: m.alvo > atual + 1 };
     }
+    if (m.tipo === 'bestiario') {
+      const pegas = m.feito - m.base;
+      return (leituras.get(m.conta) || {}).logado && pegas > 0 && m.ms > HORA / 2 ? { ms: ((m.limite - m.feito) * m.ms) / pegas, estimado: true } : null;
+    }
     const falta = m.alvo - m.feito;
     if (m.tipo === 'xp') {
       const r = doEscopo(m).reduce((s, id) => s + ritmo(id), 0);
@@ -114,15 +133,18 @@ function criarMetas({ readJson, writeJson, notify, account, contas, leituras, av
     return metas.map((m) => {
       virar(m);
       const p = previsao(m), fim = m.periodo === 'sempre' ? null : fimDo(m.periodo);
-      const pct = m.tipo === 'nivel' ? (m.base == null || m.feito == null ? 0 : (m.feito - m.base) / Math.max(0.01, m.alvo - m.base)) : m.feito / m.alvo;
-      return { id: m.id, conta: m.conta, tipo: m.tipo, periodo: m.periodo, alvo: m.alvo, feito: m.feito, base: m.base ?? null, sp: m.sp || '', descricao: descrever(m), pct: m.cumprida ? 1 : Math.min(1, Math.max(0, pct)), cumprida: m.cumprida || null, vezes: m.vezes || 0, criada: m.criada, faltaMs: p ? Math.round(p.ms) : null, estimado: !!(p && p.estimado), fim, naoFecha: !!(p && fim && Date.now() + p.ms > fim) };
+      const pct = m.tipo === 'nivel' ? (m.base == null || m.feito == null ? 0 : (m.feito - m.base) / Math.max(0.01, m.alvo - m.base)) : m.tipo === 'bestiario' ? m.feito / Math.max(1, m.limite) : m.feito / m.alvo;
+      return { id: m.id, conta: m.conta, tipo: m.tipo, periodo: m.periodo, alvo: m.alvo, feito: m.feito, base: m.base ?? null, sp: m.sp || '', limite: m.limite || null, preco: m.preco ?? null, descricao: descrever(m), pct: m.cumprida ? 1 : Math.min(1, Math.max(0, pct)), cumprida: m.cumprida || null, vezes: m.vezes || 0, criada: m.criada, faltaMs: p ? Math.round(p.ms) : null, estimado: !!(p && p.estimado), fim, naoFecha: !!(p && fim && Date.now() + p.ms > fim) };
     });
   }
 
   // ---------- Criar e apagar ----------
   async function criar(d = {}) {
-    if (metas.length >= MAX_METAS) return { ok: false, erro: `São no máximo ${MAX_METAS} metas. Apague uma antes.` };
-    const tipo = ['nivel', 'xp', 'captura'].includes(d.tipo) ? d.tipo : null;
+    // "Próximo nível" troca a meta cumprida pela seguinte, da mesma espécie.
+    const velha = d.depois ? metas.find((m) => m.id === d.depois && m.tipo === 'bestiario' && m.cumprida) : null;
+    if (d.depois) { if (!velha) return { ok: false, erro: 'Essa meta não está mais na lista.' }; d = { tipo: 'bestiario', conta: velha.conta, sp: velha.sp }; }
+    if (!velha && metas.length >= MAX_METAS) return { ok: false, erro: `São no máximo ${MAX_METAS} metas. Apague uma antes.` };
+    const tipo = ['nivel', 'xp', 'captura', 'bestiario'].includes(d.tipo) ? d.tipo : null;
     const conta = d.conta ? String(d.conta) : '';
     if (!tipo || (conta && !account(conta))) return { ok: false, erro: 'Escolha a conta da meta.' };
     const m = { id: `m${Date.now()}`, tipo, conta, criada: Date.now(), cumprida: null, vezes: 0 };
@@ -133,6 +155,15 @@ function criarMetas({ readJson, writeJson, notify, account, contas, leituras, av
       const nivel = nivelDe(leituras.get(conta));
       if (nivel !== null && nivel >= m.alvo) return { ok: false, erro: `Essa conta já está no nível ${Math.floor(nivel)}.` };
       Object.assign(m, { periodo: 'sempre', base: nivel, feito: nivel });
+    } else if (tipo === 'bestiario') {
+      if (!conta || !bestiario) return { ok: false, erro: 'Escolha a conta da meta.' };
+      m.sp = String(d.sp || '').slice(0, 40);
+      const r = await bestiario(conta, m.sp, inteiro(d.alvo, 100));
+      if (!r.ok) return r;
+      if (r.n >= r.limite) return { ok: false, erro: `O nível ${r.nivel} de ${nomeDaEspecie(m.sp)} já está pronto. Escolha um nível maior.` };
+      if (metas.some((x) => x.tipo === 'bestiario' && x.conta === conta && x.sp === m.sp && x.alvo === r.nivel)) return { ok: false, erro: 'Essa meta já existe.' };
+      Object.assign(m, { periodo: 'sempre', alvo: r.nivel, limite: r.limite, preco: r.preco, base: r.n, feito: r.n, ms: 0 });
+      if (velha) apagar(velha.id);
     } else {
       m.alvo = inteiro(d.alvo, 1e12);
       if (!m.alvo) return { ok: false, erro: tipo === 'xp' ? 'Escreva quanto XP você quer ganhar.' : 'Escreva quantas capturas você quer fazer.' };
@@ -147,6 +178,6 @@ function criarMetas({ readJson, writeJson, notify, account, contas, leituras, av
   }
   function apagar(id) { const i = metas.findIndex((m) => m.id === id); if (i >= 0) { metas.splice(i, 1); salvar(true); } }
   function contaSaiu(id) { for (const m of metas.filter((x) => x.conta === id)) apagar(m.id); }
-  return { xp, tempo, captura, leitura, snapshot, criar, apagar, contaSaiu, salvar };
+  return { xp, tempo, captura, leitura, bestiario: doBestiario, snapshot, criar, apagar, contaSaiu, salvar };
 }
 module.exports = { criarMetas };

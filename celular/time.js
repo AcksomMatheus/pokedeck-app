@@ -121,7 +121,7 @@ window.Time = (() => {
   }
   function montar() {
     entrando = null;
-    corpo.innerHTML = `<div id="tm-palco"></div><h3>Time <small>toque pra ver os status e trocar</small></h3><div id="tm-vagas"></div><div id="tm-efeitos"></div>
+    corpo.innerHTML = `<div id="tm-palco"></div><h3>Time <small>toque pra ver os status e trocar</small></h3><div id="tm-vagas"></div><div id="tm-efeitos"></div><div class="ex-atalhos">${Regras.atalhos({ id: conta })}</div>
       <h3 id="tm-caixa">Seus pokémon <small>${d.time.length} no time e ${n0(d.caixa.length)} no PC do jogo</small></h3>
       <div class="filtros"><select id="tm-ordem" aria-label="Ordenar por">${ORDENS.map(([k, n]) => `<option value="${k}"${k === ordem ? ' selected' : ''}>Maior ${n}</option>`).join('')}</select>
       <select id="tm-tipo" aria-label="Tipo"><option value="">Todos os tipos</option>${Object.entries(d.tipos).filter(([k]) => [...d.por.values()].some((m) => esp(m).tipos.includes(k))).map(([k, t]) => `<option value="${k}"${k === tipo ? ' selected' : ''}>${esc(t.nome)}</option>`).join('')}</select></div>
@@ -244,6 +244,7 @@ window.Time = (() => {
     const b = ev.target.closest('button');
     if (ev.target === dlg || (b && b.id === 'tm-fechar')) return dlg.close();
     if (!b) return;
+    if (b.dataset.regras) { dlg.close(); return Regras.abrir(b.dataset.regras, conta); }
     if (b.dataset.acao) return ACOES[b.dataset.acao]();
     if (b.id === 'tm-mais') { limite += VEZ; return listar(); }
     if (b.dataset.vaga) {

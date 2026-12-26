@@ -18,6 +18,9 @@
 <link rel="stylesheet" href="/time.css">
 <link rel="stylesheet" href="/bolas.css">
 <link rel="stylesheet" href="/extras.css">
+<link rel="stylesheet" href="/bestiario.css">
+<link rel="stylesheet" href="/venda.css">
+<link rel="stylesheet" href="/regras.css">
 </head>
 <body>
 <div id="abrindo" role="status" aria-label="Abrindo o PokeDeck"><i class="bola"></i></div>
@@ -93,6 +96,20 @@
   <div id="ex-rola"><p id="ex-msg" role="status"></p><div id="ex-corpo"></div></div>
   <div id="ex-pe" hidden></div>
 </dialog>
+<dialog id="bestiario" aria-labelledby="bs-titulo">
+  <div class="r-topo"><h2 id="bs-titulo">Bestiário</h2><button class="fechar" id="bs-fechar">Fechar</button></div>
+  <div id="bs-rola"><p id="bs-msg" role="status"></p><div id="bs-corpo"></div></div>
+</dialog>
+<dialog id="venda" aria-labelledby="vd-titulo">
+  <div class="r-topo"><h2 id="vd-titulo"></h2><button class="fechar" id="vd-fechar">Fechar</button></div>
+  <div id="vd-rola"><p id="vd-msg" role="status"></p><div id="vd-corpo"></div></div>
+  <div id="vd-pe" hidden></div>
+</dialog>
+<dialog id="regras" aria-labelledby="rg-titulo">
+  <div class="r-topo"><h2 id="rg-titulo"></h2><button class="fechar" id="rg-fechar">Fechar</button></div>
+  <div id="rg-rola"><p id="rg-msg" role="status"></p><div id="rg-corpo"></div></div>
+  <div id="rg-pe" hidden></div>
+</dialog>
 <dialog id="skin" tabindex="-1" aria-label="Skin em uso"></dialog>
 <script src="/ficha.js"></script>
 <script src="/cacada.js"></script>
@@ -100,5 +117,8 @@
 <script src="/time.js"></script>
 <script src="/bolas.js"></script>
 <script src="/extras.js"></script>
+<script src="/bestiario.js"></script>
+<script src="/venda.js"></script>
+<script src="/regras.js"></script>
 </body>
 </html>

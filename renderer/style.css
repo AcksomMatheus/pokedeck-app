@@ -54,6 +54,9 @@ input:focus, select:focus { border-color: var(--accent); }
 .acc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; margin-top: 10px; font-size: 13px; }
 .acc-grid small { display: block; color: var(--dim); font-size: 11.5px; }
 .rec-line { margin-top: 10px; padding: 6px 10px; border-radius: var(--r-s); background: rgba(255,203,61,.08); color: var(--brand-2); font-size: 12.5px; }
+.rec-line.antigo { background: rgba(255,255,255,.05); color: var(--dim); }
+.rec-antigo { display: inline-block; padding: 1px 7px; border-radius: 99px; background: rgba(255,255,255,.08); color: var(--dim); font-size: 11px; font-weight: 600; white-space: nowrap; cursor: help; }
+#rec-tbl tr.antigo .bar, #rec-tbl tr.antigo .num { opacity: .5; }
 .rec-line.bate { background: rgba(69,227,155,.12); color: var(--ok); }
 
 .list > .item { display: flex; align-items: center; gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--line); }

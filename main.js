@@ -16,6 +16,7 @@ const foto = require('./foto');
 const { criarCapturas } = require('./capturas');
 const { notaDe, raridadeDe } = require('./nota');
 const { criarMetas } = require('./metas');
+const { criarBestiario } = require('./bestiario');
 const { criarLimpeza } = require('./limpeza');
 const { criarMini, arrumar: arrumarMini } = require('./mini');
 const { criarCelular, arrumar: arrumarCelular, conselho } = require('./celular');
@@ -81,7 +82,7 @@ const DEFAULT_CONFIG = {
   selected: 'a1',
   bandeja: true,          // fechar a janela esconde na bandeja (o jogo continua)
   iniciarComPC: false,
-  avisos: { nivel: true, shiny: true, tierS: true, tierPego: true, tierMin: 'A', tierMinPego: 'A', caiu: true, semXp: true, travou: true, meta: true }, // tierS: avisar quando aparece (nome antigo, de quando só valia o S); tierPego: quando captura; tierMin e tierMinPego: o tier mínimo de cada um
+  avisos: { nivel: true, shiny: true, tierS: true, tierPego: true, tierMin: 'A', tierMinPego: 'A', caiu: true, semXp: true, travou: true, meta: true, bestiario: true }, // tierS: avisar quando aparece (nome antigo, de quando só valia o S); tierPego: quando captura; tierMin e tierMinPego: o tier mínimo de cada um
   principal: null,        // id da conta principal (★): fica em primeiro e abre selecionada
   grade: false,           // tela dividida entre todas as contas
   zoomGrade: 0.67,        // zoom das contas na tela dividida
@@ -103,15 +104,32 @@ function saveConfig() { writeJson('pokedeck.json', config); if (mini) mini.atual
 function saveRecordes() { writeJson('recordes.json', { recordes }); }
 const chaveLocal = (nome) => String(nome || '').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').slice(0, 80);
 const localDaChave = (k) => (k.includes('|') ? k.slice(k.indexOf('|') + 1) : k);
+// A 0.56 do Pokehunt refez o XP das caçadas. Ela subiu em 26/12/2026, às 12h03 de Brasília. O recorde que começou a ser
+// medido antes disso continua guardado e na lista, marcado "antes da 0.56", mas não serve mais de comparação: a primeira
+// hora medida depois entra no lugar dele, mesmo sendo menor. O mesmo horário está no game-preload.js.
+const XP_NOVO_MS = Date.UTC(2026, 11, 26, 15, 3);
+const recordeAntigo = (r) => !(Number(r.quando) - (r.minutos | 0) * 60000 >= XP_NOVO_MS);
+// Na lista de quem vai mostrar: os de agora primeiro, do maior pro menor.
+const porRitmo = (a, b) => a.antigo - b.antigo || b.xph - a.xph;
+const marcados = () => Object.fromEntries(Object.entries(recordes).map(([k, r]) => [k, { ...r, antigo: recordeAntigo(r) }]));
+// O recorde novo entra? Os dois antes ou os dois depois da 0.56: vale o maior. Senão, vale o de depois.
+const superaRecorde = (novo, atual) => (recordeAntigo(novo) === recordeAntigo(atual) ? novo.xph > atual.xph : recordeAntigo(atual));
+// Um recorde de antes da 0.56 que sai da lista fica numa cópia, em recordes-antes-0.56.json.
+function guardarAntigo(k) {
+  if (!recordes[k] || !recordeAntigo(recordes[k])) return;
+  const copia = readJson('recordes-antes-0.56.json', { recordes: {} });
+  copia.recordes = { ...copia.recordes, [k]: recordes[k] };
+  writeJson('recordes-antes-0.56.json', copia);
+}
 // Só os recordes de uma conta, pela chave do local (o que a página do jogo usa).
 function recordesDa(id) {
   const out = {};
-  for (const [k, r] of Object.entries(recordes)) if (r.contaId === id) out[localDaChave(k)] = r;
+  for (const [k, r] of Object.entries(recordes)) if (r.contaId === id) out[localDaChave(k)] = { ...r, antigo: recordeAntigo(r) };
   return out;
 }
 function avisarRecordes() {
   for (const [id, v] of views) if (!v.webContents.isDestroyed()) v.webContents.send('deck:recordes', recordesDa(id));
-  send('deck:recordes', recordes);
+  send('deck:recordes', marcados());
 }
 // Dono de um recorde vindo de arquivo antigo ou importado: a conta com esse id, senão com esse nome, senão a aberta.
 function donoDe(r) {
@@ -119,14 +137,16 @@ function donoDe(r) {
   if (porId) return porId;
   return config.accounts.find((a) => r.conta && a.name === r.conta) || account(config.selected) || config.accounts[0];
 }
-// Junta um recorde na conta certa; devolve true se entrou (novo ou maior que o de lá).
+// Junta um recorde na conta certa; devolve true se entrou (novo, maior que o de lá, ou de depois da 0.56 no lugar de um antigo).
 function juntarRecorde(v, chaveDoLocal) {
   if (!v || typeof v !== 'object' || v.metodo !== '1h' || !v.local || !(Number(v.xph) > 0) || recordeDoBeta(v)) return false; // arquivo antigo (pico do painel) e recorde do beta não entram
   const a = donoDe(v);
   if (!a) return false;
   const k = `${a.id}|${chaveLocal(chaveDoLocal || v.local)}`;
-  if (recordes[k] && recordes[k].xph >= v.xph) return false;
-  recordes[k] = { ...v, xph: Math.round(v.xph), contaId: a.id, conta: a.name };
+  if (recordes[k] && !superaRecorde(v, recordes[k])) return false;
+  if (recordes[k] && !recordeAntigo(v)) guardarAntigo(k);
+  const { antigo, ...limpo } = v; // a marca é sempre calculada na hora
+  recordes[k] = { ...limpo, xph: Math.round(v.xph), contaId: a.id, conta: a.name };
   return true;
 }
 function renomearRecordes(a) {
@@ -271,6 +291,7 @@ function verBomDia() {
 
 // ---------- Janela ----------
 let win = null, tray = null, quitting = false;
+let bestiario = null; // bestiario.js
 let capturas = null, metas = null; // histórico de capturas (capturas.js) e metas (metas.js)
 let album = null;     // 📸 álbum de raros (album.js)
 let limpeza = null;   // 🧹 zerar capturas e apagar dados de contas que saíram (limpeza.js)
@@ -452,6 +473,8 @@ async function painelDoCelular() {
     const l = leituras.get(a.id) || {}, e = dia[a.id] || {}, poke = l.pokemon || null, sp = especieDoPoke(poke);
     return { ...a, skin: a.skin && { ...a.skin, anda: bonequinhos.has(a.skin.img) }, xpPct: l.xpPct ?? null, hoje: { capturas: pegos[a.id] || 0, xp: e.xp || 0, ms: e.ms || 0, niveis: e.niveis || 0 },
       extras: (l.logado && resumos.get(a.id)) || null,
+      bestiario: l.logado ? bestiario.cartao(a.id) : null,
+      venda: (l.logado && resumosVenda.get(a.id)) || null,
       poke: poke && { nome: poke.nome, nivel: poke.nivel || '', shiny: !!poke.shiny, sp: especieDaImagem(poke), anda: sp, q: passosPoke[sp] || 0 },
       bonusDia: !!tipoDia && ((tipos.dados().especies.find((x) => x[0] === sp) || [])[3] || []).includes(tipoDia.tipo),
       selvagens: (a.local ? l.selvagens || [] : []).filter((s) => s.agora !== false).slice(0, 6).map((s) => ({ sp: porDex.get(s.dex), tipos: s.tipos, q: passosPoke[porDex.get(s.dex)] || 0 })).filter((s) => s.sp),
@@ -461,7 +484,7 @@ async function painelDoCelular() {
   const especies = [...new Set([0, 1, 2, 3, 4, 5].flatMap((i) => contas.map((a) => a.selvagens[i] && a.selvagens[i].sp)).filter(Boolean))].slice(0, 8);
   return {
     especies, tipoDia, contas,
-    metas: metas.snapshot().map((m) => ({ descricao: m.descricao, pct: m.pct, cumprida: !!m.cumprida, conta: (account(m.conta) || {}).name || '' })),
+    metas: metas.snapshot().map((m) => ({ id: m.id, tipo: m.tipo, sp: m.sp, descricao: m.descricao, pct: m.pct, cumprida: !!m.cumprida, conta: (account(m.conta) || {}).name || '', ...(m.tipo === 'bestiario' ? { feito: m.feito, limite: m.limite, preco: m.preco } : {}) })),
   };
 }
 // O resumo de um dia ("2026-12-22"), só com as contas que ainda estão no PokeDeck.
@@ -506,6 +529,7 @@ async function rotasDoCelular(id, mapa) {
     const m = rec[chaveLocal(x.nome)], vistos = (x.especies || []).map((id) => porId.get(id)).filter(Boolean), n = {};
     for (const e of vistos) for (const tipo of e[3]) n[tipo] = (n[tipo] || 0) + 1;
     x.xph = m ? m.xph : null;
+    x.antigo = !!m && m.antigo;
     x.pokemon = vistos.map((e) => ({ sp: e[0], nome: e[2] }));
     x.tipos = t.tipos.filter((y) => n[y.id]).sort((a, b) => n[b.id] - n[a.id]).map(({ id, nome, cor }) => ({ id, nome, cor })); // o mais comum primeiro
     delete x.especies;
@@ -546,13 +570,13 @@ const mudarBolas = (id, bolas, antes) => pedirPagina(id, 'time', { op: 'bolas', 
 // Prêmios, PC do jogo, Árvore do Treinador e ginásios (game/extras.js). O que aparece no cartão da conta é lido de minuto
 // em minuto e guardado aqui; as telas do celular leem na hora.
 const extras = require('./game/extras'), resumos = new Map(), avisouPC = new Map();
-function pedirExtras(id, pedido, prazo = 25000) {
+function pedirExtras(id, pedido, prazo = 25000, codigo = extras) {
   const v = views.get(id), l = leituras.get(id) || {};
   if (!v || v.webContents.isDestroyed() || !isGame(v.webContents.getURL())) return Promise.resolve({ ok: false, erro: 'Essa conta não está aberta no PokeDeck.' });
   if (!l.logado) return Promise.resolve({ ok: false, erro: 'Essa conta está fora do jogo.' });
   let t;
   const demora = new Promise((ok) => { t = setTimeout(() => ok({ ok: false, erro: 'A página do jogo não respondeu.' }), prazo); });
-  return Promise.race([v.webContents.executeJavaScript(`(${extras})(${JSON.stringify(pedido)})`), demora]).catch(() => ({ ok: false, erro: 'A página do jogo não respondeu.' })).finally(() => clearTimeout(t));
+  return Promise.race([v.webContents.executeJavaScript(`(${codigo})(${JSON.stringify(pedido)})`), demora]).catch(() => ({ ok: false, erro: 'A página do jogo não respondeu.' })).finally(() => clearTimeout(t));
 }
 async function extrasDoCelular(id, pedido) {
   const r = await pedirExtras(id, pedido);
@@ -566,6 +590,25 @@ async function extrasDoCelular(id, pedido) {
     r.tipos = Object.fromEntries(tipos.TIPOS.map((t) => [t.id, { nome: t.nome, cor: t.cor, jogo: t.jogo }]));
   }
   return r;
+}
+// Venda automática e evolução (game/venda.js). O resumo dos botões também é lido de minuto em minuto.
+const venda = require('./game/venda'), resumosVenda = new Map();
+async function lerVenda(id) {
+  const r = await pedirExtras(id, { op: 'resumo' }, 20000, venda);
+  if (r.ok && account(id)) resumosVenda.set(id, r); else if (!account(id) || !(leituras.get(id) || {}).logado) resumosVenda.delete(id);
+}
+async function vendaDoCelular(id, pedido) {
+  const r = await pedirExtras(id, pedido, pedido.fazer ? 40000 : 25000, venda);
+  if (!r.ok) return r;
+  if (pedido.fazer) { lerVenda(id); lerResumo(id); }
+  if (pedido.op === 'venda') r.nomes = Object.fromEntries([...new Set([...r.tem, ...r.regra.nao, ...Object.keys(r.regra.sp)])].map((sp) => [sp, nomeDaEspecie(sp)]));
+  return r;
+}
+// Quem entra em campo e a prioridade dos golpes (game/regras.js), com os nomes e as cores dos tipos pra tela.
+const regras = require('./game/regras');
+async function regrasDoCelular(id, pedido) {
+  const r = await pedirExtras(id, pedido, 40000, regras);
+  return r.ok && ['campo', 'golpes'].includes(pedido.op) ? { ...r, especies: tipos.dados().especies.map((e) => [e[0], e[2]]), tipos: Object.fromEntries(tipos.TIPOS.map((t) => [t.jogo, { nome: t.nome, cor: t.cor }])) } : r;
 }
 const PC_QUASE = 20; // vagas
 async function lerResumo(id) {
@@ -581,11 +624,11 @@ async function lerResumo(id) {
 async function lerResumos() {
   const { ativo, senha } = config.celular;
   if (!celular || !ativo || !senha) return;
-  for (const a of config.accounts) if ((leituras.get(a.id) || {}).logado) await lerResumo(a.id); else resumos.delete(a.id);
+  for (const a of config.accounts) if ((leituras.get(a.id) || {}).logado) { await lerResumo(a.id); await lerVenda(a.id); } else { resumos.delete(a.id); resumosVenda.delete(a.id); }
 }
 const cacadasDoCelular = () => contasDoMini().map((a) => ({
   id: a.id, nome: a.nome, agora: a.local && !a.aviso ? { local: a.local, xph: a.xph } : null,
-  recordes: Object.values(recordesDa(a.id)).sort((x, y) => y.xph - x.xph).map(({ local, xph, pokemon, nivel, shiny, img, quando }) => ({ local, xph, pokemon, nivel, shiny, img, quando })),
+  recordes: Object.values(recordesDa(a.id)).sort(porRitmo).map(({ local, xph, pokemon, nivel, shiny, img, quando, antigo }) => ({ local, xph, pokemon, nivel, shiny, img, quando, antigo })),
 }));
 function showWin() { if (!win || win.isDestroyed()) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); reabrirSoltas(); }
 
@@ -1079,7 +1122,9 @@ function onRecorde(id, r) {
   const k = `${id}|${chaveLocal(r.chave || r.local)}`;
   const atual = recordes[k];
   if (r.metodo !== '1h') return false; // só a média de 1 hora conta
-  if (atual && atual.metodo === '1h' && atual.xph >= r.xph) return false;
+  const novo = { xph: Math.round(r.xph), minutos: r.minutos | 0, quando: Date.now() };
+  if (atual && atual.metodo === '1h' && !superaRecorde(novo, atual)) return false;
+  if (atual && !recordeAntigo(novo)) guardarAntigo(k);
   recordes[k] = { metodo: '1h',
     local: String(r.local).slice(0, 80), xph: Math.round(r.xph), rotulo: String(r.rotulo || 'XP/h').slice(0, 30), minutos: r.minutos | 0,
     pokemon: String(r.pokemon || '?').slice(0, 40), nivel: String(r.nivel || '').slice(0, 20), shiny: !!r.shiny,
@@ -1280,6 +1325,7 @@ function setupIpc() {
   ipcMain.handle('deck:saiu', () => limpeza.lista());
   ipcMain.handle('deck:saiu:apagar', (_e, chaves, comAlbum) => limpeza.apagar(Array.isArray(chaves) ? chaves : [], !!comAlbum));
   ipcMain.handle('deck:metas', () => metas.snapshot());
+  ipcMain.handle('deck:bestiario', (_e, id) => bestiario.tudo(String(id || '')));
   ipcMain.handle('deck:inicio', async () => ({ ...(await painelDoCelular()), metas: metas.snapshot() }));
   ipcMain.handle('deck:meta:criar', async (_e, d) => ({ ...(await metas.criar(d && typeof d === 'object' ? d : {})), metas: metas.snapshot() }));
   ipcMain.handle('deck:meta:apagar', (_e, id) => { metas.apagar(id); return metas.snapshot(); });
@@ -1314,7 +1360,7 @@ function setupIpc() {
   ipcMain.handle('deck:state', () => snapshot());
   ipcMain.handle('deck:celular:qr', (_e, ip) => celular.qr(String(ip || '')));
   ipcMain.handle('deck:celular:liberar', () => celular.liberarNoWindows());
-  ipcMain.handle('deck:recordes', () => recordes);
+  ipcMain.handle('deck:recordes', () => marcados());
   const retangulo = (r) => (r && r.width > 0 && r.height > 0 ? { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) } : null);
   ipcMain.handle('deck:view', (_e, visible, rect, cells) => {
     gameVisible = !!visible;
@@ -1369,7 +1415,7 @@ function setupIpc() {
     if (r.response !== 0) return snapshot();
     closeAccount(id);
     config.accounts = config.accounts.filter((x) => x.id !== id);
-    capturas.contaSaiu(id, a.name); metas.contaSaiu(id);
+    capturas.contaSaiu(id, a.name); metas.contaSaiu(id); bestiario.contaSaiu(id);
     memoria.delete(id); logadoDesde.delete(id); semAnimacao.delete(id); ecoCss.delete(id);
     fixarPrincipal();
     if (config.selected === id) config.selected = config.accounts[0] ? config.accounts[0].id : null;
@@ -1402,7 +1448,7 @@ function setupIpc() {
       if ('bandeja' in s) config.bandeja = !!s.bandeja;
       if ('iniciarComPC' in s) { config.iniciarComPC = !!s.iniciarComPC; try { app.setLoginItemSettings({ openAtLogin: config.iniciarComPC, args: ['--escondido'] }); } catch {} }
       if (s.avisos && typeof s.avisos === 'object') {
-        for (const k of ['nivel', 'shiny', 'tierS', 'tierPego', 'caiu', 'semXp', 'travou', 'meta']) if (k in s.avisos) config.avisos[k] = !!s.avisos[k];
+        for (const k of ['nivel', 'shiny', 'tierS', 'tierPego', 'caiu', 'semXp', 'travou', 'meta', 'bestiario']) if (k in s.avisos) config.avisos[k] = !!s.avisos[k];
         for (const k of ['tierMin', 'tierMinPego']) if (TIERS_AVISO.includes(s.avisos[k])) config.avisos[k] = s.avisos[k];
       }
       if ('album' in s && (s.album === '' || TIERS_AVISO.includes(s.album))) config.album = s.album;
@@ -1434,7 +1480,7 @@ function setupIpc() {
     if (k === '*') recordes = {}; else delete recordes[k];
     saveRecordes();
     avisarRecordes();
-    return recordes;
+    return marcados();
   });
   ipcMain.handle('deck:recorde:exportar', async () => {
     const r = await dialog.showSaveDialog(win, { title: 'Salvar recordes', defaultPath: 'pokedeck-recordes.json', filters: [{ name: 'JSON', extensions: ['json'] }] });
@@ -1444,14 +1490,14 @@ function setupIpc() {
   });
   ipcMain.handle('deck:recorde:importar', async () => {
     const r = await dialog.showOpenDialog(win, { title: 'Importar recordes', properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] });
-    if (r.canceled || !r.filePaths[0]) return { recordes, novos: 0 };
+    if (r.canceled || !r.filePaths[0]) return { recordes: marcados(), novos: 0 };
     let dados = {};
-    try { const j = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); dados = j.recordes || j.phxRecordes || j; } catch { return { recordes, novos: 0, erro: 'Arquivo inválido.' }; }
+    try { const j = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); dados = j.recordes || j.phxRecordes || j; } catch { return { recordes: marcados(), novos: 0, erro: 'Arquivo inválido.' }; }
     let novos = 0;
     for (const [k, v] of Object.entries(dados || {})) if (juntarRecorde(v, localDaChave(k))) novos++;
     saveRecordes();
     avisarRecordes();
-    return { recordes, novos };
+    return { recordes: marcados(), novos };
   });
   ipcMain.handle('deck:abrirJogoNoNavegador', () => shell.openExternal(GAME));
 }
@@ -1494,7 +1540,12 @@ app.whenReady().then(() => {
   if (!diario.dias || typeof diario.dias !== 'object') diario = { dias: {} };
   tirarBeta();
   capturas = criarCapturas({ pasta: dataFile('capturas'), nomeDaEspecie, account, anotarErro });
-  metas = criarMetas({ readJson, writeJson, notify, account, contas: () => config.accounts, leituras, nomeDaEspecie, avisar: () => config.avisos.meta !== false, inicial: inicialDaMeta, mudou: pushState });
+  metas = criarMetas({ readJson, writeJson, notify, account, contas: () => config.accounts, leituras, nomeDaEspecie, avisar: () => config.avisos.meta !== false, inicial: inicialDaMeta, mudou: pushState, bestiario: (conta, sp, nivel) => bestiario.daMeta(conta, sp, nivel), avisarBest: notifyCelular });
+  bestiario = criarBestiario({
+    pagina: (id, pedido, prazo) => pedirExtras(id, pedido, prazo, require('./game/bestiario')), contas: () => config.accounts, account, logado: (id) => !!(leituras.get(id) || {}).logado, metas, readJson, writeJson, nomeDaEspecie,
+    tiposDa: (sp) => { const e = tipos.dados().especies.find((x) => x[0] === sp), t = e && tipos.TIPOS.find((x) => x.id === e[3][0]); return t ? { cor: t.cor, tipo: t.id } : { cor: '#5fb4ff', tipo: '' }; },
+    ligado: () => config.avisos.bestiario !== false, avisar: notifyCelular, mudou: pushState,
+  });
   setupIpc();
   setupIpcAtualizacao();
   album = criarAlbum({
@@ -1512,11 +1563,13 @@ app.whenReady().then(() => {
   mini = criarMini({ BrowserWindow, screen, ipcMain, config: () => config, saveConfig, contas: contasDoMini, abrirConta: irParaConta, abrirApp: showWin, mudou: pushState, icone: fs.existsSync(ICON) ? ICON : undefined });
   celular = criarCelular({
     config: () => config, saveConfig, mudou: pushState, anotarErro, painel: painelDoCelular, bonequinho: bonequinhoDaConta, resumo: resumoDoCelular, cacadas: cacadasDoCelular,
-    capturas: capturas.buscar, ficha: fichaDaCaptura, quantas: (conta) => capturas.quantas({ conta }), zerar: zerarCapturas, readJson, writeJson, notify, rotas: rotasDoCelular, trocar: trocarPeloCelular, time: timeDoCelular, nota: notaDe, principal: mudarPrincipal, mudarTime, bolas: bolasDoCelular, mudarBolas, extras: extrasDoCelular, soEmCasa: true,
+    capturas: capturas.buscar, ficha: fichaDaCaptura, quantas: (conta) => capturas.quantas({ conta }), zerar: zerarCapturas, readJson, writeJson, notify, rotas: rotasDoCelular, trocar: trocarPeloCelular, time: timeDoCelular, nota: notaDe, principal: mudarPrincipal, mudarTime, bolas: bolasDoCelular, mudarBolas, extras: extrasDoCelular, bestiario: bestiario.tudo, bestiarioPegar: bestiario.pegar, bestiarioMeta: async (d) => { const r = await metas.criar({ ...d, tipo: 'bestiario' }); if (r.ok) pushState(); return r; }, venda: vendaDoCelular, regras: regrasDoCelular, soEmCasa: true,
   });
   createWindow();
   celular.aplicar();
   setInterval(() => { lerResumos().catch((e) => anotarErro('resumo das contas', e)); }, 60000); setTimeout(() => lerResumos().catch(() => {}), 25000);
+  const lerBestiario = () => bestiario.lerTodas().catch((e) => anotarErro('bestiário', e));
+  setInterval(lerBestiario, 60000); setTimeout(lerBestiario, 30000);
   win.on('closed', () => mini.fechar()); // sem a bandeja, fechar o PokeDeck fecha tudo
   mini.aplicar();
   try { createTray(); } catch {}

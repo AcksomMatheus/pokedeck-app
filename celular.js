@@ -29,6 +29,12 @@ const ESTATICOS = {
   '/bolas.css': ['bolas.css', 'text/css; charset=utf-8'],
   '/extras.js': ['extras.js', 'text/javascript; charset=utf-8'],
   '/extras.css': ['extras.css', 'text/css; charset=utf-8'],
+  '/bestiario.js': ['bestiario.js', 'text/javascript; charset=utf-8'],
+  '/bestiario.css': ['bestiario.css', 'text/css; charset=utf-8'],
+  '/venda.js': ['venda.js', 'text/javascript; charset=utf-8'],
+  '/venda.css': ['venda.css', 'text/css; charset=utf-8'],
+  '/regras.js': ['regras.js', 'text/javascript; charset=utf-8'],
+  '/regras.css': ['regras.css', 'text/css; charset=utf-8'],
   '/cacada.js': ['cacada.js', 'text/javascript; charset=utf-8'],
   '/app.webmanifest': ['app.webmanifest', 'application/manifest+json'],
   '/icone.png': [path.join('..', 'build', 'icon.png'), 'image/png'],
@@ -45,6 +51,37 @@ function extraOk(c) {
   if (c.op === 'pegar') return ['presente', 'nivel', 'baus', 'carta'].includes(c.qual) && (c.id === undefined || Number.isSafeInteger(c.id)) ? { op: c.op, qual: c.qual, id: c.id } : null;
   if (c.op === 'enviar') return Array.isArray(c.uids) && c.uids.length > 0 && c.uids.length <= MAX_ENVIO && c.uids.every(Number.isSafeInteger) ? { op: c.op, uids: c.uids } : null;
   if (c.op === 'ponto') return /^\w{1,20}$/.test(c.no) && Number.isSafeInteger(c.tem) && c.tem >= 0 ? { op: c.op, no: c.no, tem: c.tem } : null;
+  return null;
+}
+
+// Venda automática e evolução: o que pode ser lido, o que muda a conta e o que cada pedido precisa trazer.
+const especieOk = (x) => typeof x === 'string' && /^[a-z0-9_]{1,40}$/.test(x), TIER_VENDA = ['off', 'D', 'C', 'B', 'A'];
+function regraVendaOk(r) {
+  const nomes = (l) => Array.isArray(l) && l.length <= 200 && l.every(especieOk);
+  if (!r || typeof r !== 'object' || !TIER_VENDA.includes(r.tudo) || !TIER_VENDA.includes(r.pc) || !nomes(r.nao) || !Array.isArray(r.fica) || r.fica.length > 3 || !r.fica.every((x) => ['best', 'team', 'fuse'].includes(x)) || !r.sp || typeof r.sp !== 'object' || Array.isArray(r.sp)) return null;
+  const sp = Object.entries(r.sp);
+  return nomes(sp.map(([k]) => k)) && sp.every(([, t]) => t !== 'off' && TIER_VENDA.includes(t)) ? { tudo: r.tudo, pc: r.pc, nao: r.nao, fica: r.fica, sp: Object.fromEntries(sp) } : null;
+}
+function vendaLer(c) {
+  if (c.op === 'venda' || c.op === 'evoluir') return { op: c.op };
+  if (c.op === 'prever') { const regra = regraVendaOk(c.regra); return regra && { op: c.op, regra }; }
+  if (c.op === 'detalhe') return Number.isSafeInteger(c.uid) && especieOk(c.para) ? { op: c.op, uid: c.uid, para: c.para } : null;
+  return null;
+}
+function vendaFazer(c) {
+  const antes = c.op === 'evoluir' ? null : regraVendaOk(c.antes), regra = c.op === 'salvar' && regraVendaOk(c.regra);
+  if (c.op === 'salvar') return antes && regra ? { op: c.op, fazer: true, regra, antes } : null;
+  if (c.op === 'vender') return antes && Number.isSafeInteger(c.n) && c.n > 0 ? { op: c.op, fazer: true, antes, n: c.n } : null;
+  if (c.op === 'evoluir') return Number.isSafeInteger(c.uid) && especieOk(c.de) && especieOk(c.para) ? { op: c.op, fazer: true, uid: c.uid, de: c.de, para: c.para } : null;
+  return null;
+}
+// As regras de quem entra em campo e dos golpes. Aqui só o formato; o que vale em cada condição, quem confere é o game/regras.js.
+const listaDe = (l, max, ok) => Array.isArray(l) && l.length <= max && l.every((x) => x && typeof x === 'object' && !Array.isArray(x) && (x.off === undefined || typeof x.off === 'boolean') && (x.se === undefined || Array.isArray(x.se)) && ok(x));
+const textos = (l) => l === undefined || (Array.isArray(l) && l.every((x) => typeof x === 'string'));
+const cartoesOk = (l) => listaDe(l, 12, (x) => Number.isSafeInteger(x.uid) && textos(x.tipos) && textos(x.perto)), golpesOk = (l) => listaDe(l, 16, (x) => typeof x.id === 'string');
+function regraOk(c) {
+  if (c.op === 'salvar-campo') return cartoesOk(c.cartoes) && c.cartoes.length > 0 && cartoesOk(c.antes) ? { op: c.op, cartoes: c.cartoes, antes: c.antes } : null;
+  if (c.op === 'salvar-golpes') return Number.isSafeInteger(c.uid) && golpesOk(c.regras) && c.antes && typeof c.antes.proprias === 'boolean' && golpesOk(c.antes.regras) ? { op: c.op, uid: c.uid, regras: c.regras, antes: { proprias: c.antes.proprias, regras: c.antes.regras } } : null;
   return null;
 }
 
@@ -71,10 +108,11 @@ const resumo = (s) => crypto.createHash('sha256').update(String(s)).digest();
 const igual = (a, b) => crypto.timingSafeEqual(resumo(a), resumo(b));
 
 // Vale trocar de caçada? Compara o XP/h de agora com os recordes da mesma conta nos outros locais (média de 1 hora).
+// Recorde de antes da 0.56 não entra: o XP das caçadas mudou nela.
 // Até 10% de diferença é empate: o XP/h balança isso sozinho.
 function conselho({ logado, local, xph, medido, chave, recordes }) {
   if (!logado || !local) return { tipo: 'fora' };
-  const outros = Object.entries(recordes).filter(([k]) => k !== chave).map(([, r]) => r).sort((a, b) => b.xph - a.xph);
+  const outros = Object.entries(recordes).filter(([k, r]) => k !== chave && !r.antigo).map(([, r]) => r).sort((a, b) => b.xph - a.xph);
   const melhor = outros[0];
   if (!melhor) return { tipo: 'sembase' };
   if (!medido || !(xph > 0)) return { tipo: 'medindo' };
@@ -230,7 +268,7 @@ function criarCelular(d) {
       if (rota === '/api/entrar') return entrar(req, res);
       if (!dentro(req)) return responder(res, 401, { erro: 'Entre com a senha.' });
       let c;
-      try { c = await lerCorpo(req, rota === '/api/bolas/mudar' || rota === '/api/extras/fazer' ? 40000 : undefined); } catch { return res.destroyed ? null : responder(res, 400, { erro: 'Pedido inválido.' }); }
+      try { c = await lerCorpo(req, rota === '/api/bolas/mudar' || rota === '/api/extras/fazer' || rota.startsWith('/api/venda') || rota === '/api/regras/fazer' ? 40000 : undefined); } catch { return res.destroyed ? null : responder(res, 400, { erro: 'Pedido inválido.' }); }
       if (!c || typeof c !== 'object') return responder(res, 400, { erro: 'Pedido inválido.' });
       if (rota === '/api/trocar') {
         if (!cfg().trocar) return responder(res, 403, { erro: 'A troca pelo celular está desligada em Ajustes, no PC.' });
@@ -254,6 +292,27 @@ function criarCelular(d) {
         if (!cfg().trocar) return responder(res, 403, { erro: 'Mudar coisas pelo celular está desligado em Ajustes, no PC.' });
         const pedido = extraOk(c);
         return pedido ? responder(res, 200, await d.extras(String(c.conta || '').slice(0, 20), pedido)) : responder(res, 400, { erro: 'Pedido inválido.' });
+      }
+      // Bestiário: ler, criar meta (só no PokeDeck) e resgatar um nível, que gasta PokeGold e por isso obedece ao Ajuste.
+      if (rota.startsWith('/api/bestiario')) {
+        const id = String(c.conta || '').slice(0, 20), sp = /^[a-z0-9_]{1,40}$/.test(c.sp) ? c.sp : '', num = (n) => Number.isSafeInteger(n) && n >= 0;
+        if (rota === '/api/bestiario') return responder(res, 200, { ...(await d.bestiario(id)), pode: cfg().trocar });
+        if (rota === '/api/bestiario/meta') return c.depois || sp ? responder(res, 200, await d.bestiarioMeta(c.depois ? { depois: String(c.depois).slice(0, 30) } : { conta: id, sp })) : responder(res, 400, { erro: 'Pedido inválido.' });
+        if (rota === '/api/bestiario/pegar') {
+          if (!cfg().trocar) return responder(res, 403, { erro: 'Mudar coisas pelo celular está desligado em Ajustes, no PC.' });
+          return sp && num(c.at) && num(c.preco) ? responder(res, 200, { ...(await d.bestiarioPegar(id, { sp, at: c.at, preco: c.preco })), pode: true }) : responder(res, 400, { erro: 'Pedido inválido.' });
+        }
+      }
+      if (rota === '/api/venda' || rota === '/api/venda/fazer') {
+        const fazer = rota === '/api/venda/fazer', pedido = fazer ? vendaFazer(c) : vendaLer(c);
+        if (fazer && !cfg().trocar) return responder(res, 403, { erro: 'Mudar coisas pelo celular está desligado em Ajustes, no PC.' });
+        return pedido ? responder(res, 200, { ...(await d.venda(String(c.conta || '').slice(0, 20), pedido)), ...(fazer ? {} : { pode: cfg().trocar }) }) : responder(res, 400, { erro: 'Pedido inválido.' });
+      }
+      if (rota === '/api/regras') return ['campo', 'golpes'].includes(c.op) && (c.uid === undefined || Number.isSafeInteger(c.uid)) ? responder(res, 200, { ...(await d.regras(String(c.conta || '').slice(0, 20), { op: c.op, uid: c.uid })), pode: cfg().trocar }) : responder(res, 400, { erro: 'Pedido inválido.' });
+      if (rota === '/api/regras/fazer') {
+        if (!cfg().trocar) return responder(res, 403, { erro: 'Mudar coisas pelo celular está desligado em Ajustes, no PC.' });
+        const pedido = regraOk(c);
+        return pedido ? responder(res, 200, await d.regras(String(c.conta || '').slice(0, 20), pedido)) : responder(res, 400, { erro: 'Pedido inválido.' });
       }
       if (rota === '/api/nota') return responder(res, 200, { nota: d.nota(c.iv, c.tb) });
       if (rota === '/api/capturas/zerar') return responder(res, 200, await d.zerar({ conta: String(c.conta || '').slice(0, 20), manterRaras: !!c.manterRaras }));

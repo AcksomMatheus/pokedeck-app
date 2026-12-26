@@ -272,6 +272,9 @@ const { ipcRenderer, webFrame } = require('electron');
   const JANELA_MS = 60 * 60000;
   let trilha = null; // { local, poke, amostras: [[quando, xpAcumulado]], acum, ultFaltam, ultEm }
   let recordes = {}, carregado = false;
+  // Hora medida antes da 0.56 do jogo (26/12/2026, 12h03 de Brasília), que refez o XP das caçadas: não serve de comparação.
+  const XP_NOVO_MS = Date.UTC(2026, 11, 26, 15, 3); // o mesmo do main.js
+  const antigo = (r) => !(r.quando - (r.minutos | 0) * 60000 >= XP_NOVO_MS);
   ipcRenderer.invoke('game:recordes').then((r) => { recordes = r || {}; carregado = true; }).catch(() => { carregado = true; });
   ipcRenderer.on('deck:recordes', (_e, r) => { recordes = r || {}; });
 
@@ -294,8 +297,8 @@ const { ipcRenderer, webFrame } = require('electron');
     const xph = Math.round((trilha.acum - am[0][1]) / (dt / 3600000));
     if (!(xph > 0)) return;
     const k = chave(local), atual = recordes[k];
-    if (atual && atual.metodo === '1h' && atual.xph >= xph) return;
     const r = { metodo: '1h', chave: k, local, xph, rotulo: 'XP/h', minutos: Math.round(dt / 60000), pokemon: poke.nome, nivel: poke.nivel || '', shiny: !!poke.shiny, img: poke.img || '', quando: agora };
+    if (atual && atual.metodo === '1h' && (antigo(r) === antigo(atual) ? atual.xph >= xph : antigo(r))) return;
     recordes[k] = r; // já vale aqui; o app confirma e manda a todas as contas
     ipcRenderer.send('game:recorde', r);
   }
@@ -304,15 +307,16 @@ const { ipcRenderer, webFrame } = require('electron');
     `Seu recorde em ${r.local}: média de ${fmtNum(r.xph)} XP/h numa hora inteira`,
     `Pokémon em campo: ${r.shiny ? '✦ ' : ''}${r.pokemon}${r.nivel ? ' ' + r.nivel : ''}`,
     `Medido de ${r.minutos} min caçando com ele, em ${fmtData(r.quando)}${r.conta ? ` (${r.conta})` : ''}`,
+    ...(antigo(r) ? ['Foi antes da 0.56, que mudou o XP das caçadas. Cace 1 hora aqui e o novo entra no lugar.'] : []),
   ].join('\n');
-  const sig = (r) => `${r.xph}|${r.pokemon}|${r.nivel}`;
+  const sig = (r) => `${r.xph}|${r.pokemon}|${r.nivel}|${antigo(r)}`;
   function montarSelo(r, classe) {
     const el = document.createElement('span');
-    el.className = `phx-rec ${classe}`;
+    el.className = `phx-rec ${classe}${antigo(r) ? ' antigo' : ''}`;
     el.title = dicaRecorde(r);
     if (r.img) { const img = document.createElement('img'); img.src = r.img; img.alt = ''; el.appendChild(img); }
     const txt = document.createElement('span');
-    txt.textContent = `🏆 ${textoRecorde(r)}`;
+    txt.textContent = `🏆 ${antigo(r) ? 'Antes da 0.56: ' : ''}${textoRecorde(r)}`;
     el.appendChild(txt);
     el.dataset.sig = sig(r);
     return el;
@@ -704,6 +708,7 @@ const { ipcRenderer, webFrame } = require('electron');
         if (/new Set\(/.test(s) && /\.dex<=/.test(s) && /\.need,/.test(s)) f.ativos = v;
         if (/^function [\w$]+\(([\w$]+)\)\{return [\w$]+\[\1\]\/[\w$]+\.free\}$/.test(s)) f.vezes = v;
         if (/^function [\w$]+\(([\w$]+),([\w$]+)\)\{return Math\.round\(\1\*[\w$]+\(\2\)\.bola\*1e3\)\/1e3\}$/.test(s)) f.preco = v;
+        if (/^function [\w$]+\(([\w$]+),([\w$]+)\)\{return Math\.floor\(\1\*[\w$]+\(\2\)\.bola\+1e-9\)\}$/.test(s)) f.preco = v; // desde a 0.54: preço fixo, em PokeGold inteiro
         if (v.length === 4 && /\{if\([\w$]+==="master"\)return 1;/.test(s)) f.chance = v;
         if (v.length === 3 && /\{return [\w$]+>=1\?1:Math\.min\(\.98,/.test(s)) f.somaChance = v;
         if (/\{xp:1,ouro:1,captura:1,bola:1,/.test(s)) f.bonus = v;

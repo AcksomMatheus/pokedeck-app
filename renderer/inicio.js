@@ -172,7 +172,7 @@ function desenharTrilhas(box, lista, { apagar, vazio }) {
       el.className = 'card tri'; el.dataset.id = m.id;
       el.innerHTML = `<div class="tri-top"><div class="grow"><small></small><b></b></div><span class="tri-pct"><span>0</span>%</span>${apagar ? '<button class="icon-btn" title="Apagar esta meta">✕</button>' : ''}</div>
         <div class="tri-pista"><div class="tri-chao"><i class="tri-feito"></i></div><i class="tri-marco" style="left:25%"></i><i class="tri-marco" style="left:50%"></i><i class="tri-marco" style="left:75%"></i><span class="tri-fim"><i></i><span class="ball"></span></span><span class="tri-quem"></span></div>
-        <div class="tri-pe"><b></b><span></span></div>`;
+        <div class="tri-pe"><b></b><span></span></div><div class="tri-mais"></div>`;
       if (apagar) {
         const b = el.querySelector('.icon-btn');
         b.addEventListener('click', () => {
@@ -189,6 +189,7 @@ function desenharTrilhas(box, lista, { apagar, vazio }) {
     inPor(el.querySelector('.tri-quem'), sp ? inMini(sp) : '<span class="ball"></span>');
     inPor(el.querySelector('.tri-pe b'), metaNumeros(m));
     inPor(el.querySelector('.tri-pe span'), `${metaPrevisao(m)}${m.periodo !== 'sempre' && m.vezes ? ` · já cumprida ${nf(m.vezes)}×` : ''}`);
+    inPor(el.querySelector('.tri-mais'), m.tipo === 'bestiario' && m.cumprida ? `<button class="btn sm tri-prox" data-depois="${esc(m.id)}">⚑ Meta do próximo nível</button>` : '');
     inClasse(el, 'ok', m.cumprida); inClasse(el, 'quase', !m.cumprida && pct >= 90);
     const andar = () => { el.style.setProperty('--p', m.pct.toFixed(4)); inContar(el.querySelector('.tri-pct span'), pct); };
     if (nova) { el.style.setProperty('--p', '0'); el.getBoundingClientRect(); }
@@ -241,6 +242,7 @@ function linhaShiny(a) {
 function inRecorde(a, l) {
   const rec = l.local ? recordes[`${a.id}|${chave(l.local)}`] : null;
   if (!rec) return '';
+  if (rec.antigo) return `<div class="rec-line antigo">🏆 Aqui, antes da 0.56: ${nf(rec.xph)} XP/h com ${esc(rec.pokemon)}. Cace 1 hora pra medir de novo.</div>`;
   const bate = l.xphPainel && l.sessaoMin >= 5 && l.xphPainel >= rec.xph;
   return `<div class="rec-line${bate ? ' bate' : ''}">🏆 Recorde aqui: ${nf(rec.xph)} XP/h com ${esc(rec.pokemon)}${bate ? ' · você está no recorde!' : l.xphPainel ? ` · agora ${Math.round((l.xphPainel / rec.xph) * 100)}%` : ''}</div>`;
 }
@@ -280,11 +282,13 @@ function inConta(a) {
 
 // ---------- Pódio ----------
 function inPodio() {
-  const top = Object.values(recordes).sort((a, b) => b.xph - a.xph).slice(0, 5), max = top.length ? top[0].xph : 1;
+  const top = Object.values(recordes).sort(porRitmo).slice(0, 5), max = Math.max(1, ...top.map((r) => r.xph));
+  let alto = 120; // um degrau nunca passa do anterior, mesmo com um recorde antigo maior atrás
+  const degrau = (r) => (alto = Math.min(alto, Math.round(48 + (r.xph / max) * 72)));
   inPor($('#home-top'), top.length
     ? `<div class="in-podio">${top.map((r, i) => `<div class="in-lugar l${i + 1}"><div class="in-heroi">${i ? '' : '<svg class="in-coroa" viewBox="0 0 24 16" aria-hidden="true"><path d="M2 14 1 3l6 5 5-7 5 7 6-5-1 11z"/></svg>'}${imgOk(r.img) ? `<img src="${esc(r.img)}" data-alto="72" alt="">` : '<span class="ball"></span>'}</div>
-      <div class="in-degrau" style="height:${Math.round(48 + (r.xph / max) * 72)}px;--d:${i * 90}ms"><b>${i + 1}</b><span>${nf(r.xph)}<small>XP/h</small></span></div>
-      <b class="in-local">${esc(r.local)}</b><small>${r.shiny ? '✦ ' : ''}${esc(r.pokemon)} ${esc(r.nivel || '')}${nomeConta(r) ? ` · ${esc(nomeConta(r))}` : ''}</small></div>`).join('')}</div>`
+      <div class="in-degrau" style="height:${degrau(r)}px;--d:${i * 90}ms"><b>${i + 1}</b><span>${nf(r.xph)}<small>XP/h</small></span></div>
+      <b class="in-local">${esc(r.local)}</b>${seloAntigo(r)}<small>${r.shiny ? '✦ ' : ''}${esc(r.pokemon)} ${esc(r.nivel || '')}${nomeConta(r) ? ` · ${esc(nomeConta(r))}` : ''}</small></div>`).join('')}</div>`
     : '<div class="empty">Ainda sem recordes. Cace 1 hora num local com o mesmo pokémon que ele aparece aqui.</div>');
 }
 

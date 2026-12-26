@@ -140,6 +140,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .rota .vista em { position: absolute; left: 6px; top: 6px; padding: 1px 7px; border-radius: 10px; background: rgba(13,15,28,.82); font: 600 12px ui-rounded, system-ui, sans-serif; }
 .rota .vista .oculto { position: absolute; inset: 0; display: grid; place-items: center; font: 800 44px ui-rounded, system-ui, sans-serif; color: rgba(13,15,28,.55); }
 .rota .info { flex: 1; min-width: 0; padding: 10px 12px; } .rota b { display: block; font-size: 17px; line-height: 1.2; }
+.linha.antigo .barra, .linha.antigo .foto { opacity: .5; } .rota .rec.antigo { color: var(--muted); } .nota-antigo { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
 .rota .rec { display: block; margin-top: 4px; font-size: 13px; color: var(--brand-2); } .rota .sinais { margin-top: 4px; }
 .rota.aqui { box-shadow: inset 0 0 0 2px var(--brand-2); } .rota.aqui small { color: var(--brand-2); }
 .rota.fechada .vista { filter: grayscale(1) brightness(.55); } .rota.fechada .vista img { animation: none; } .rota.fechada b { color: var(--muted); }

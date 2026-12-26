@@ -8,12 +8,15 @@ function fmtFalta(ms) {
   return h < 60 * 24 ? `${Math.floor(h / 24)} dias${h % 24 ? ` e ${h % 24}h` : ''}` : `${nf(h / 24)} dias`;
 }
 function metaPrevisao(m) {
+  if (m.cumprida && m.tipo === 'bestiario') return `✅ Nível pronto. Resgate por ${nf(m.preco)} PokeGold no jogo ou pelo celular`;
   if (m.cumprida) return `✅ Cumprida ${fmtData(m.cumprida)}`;
+  if (m.faltaMs === null && m.tipo === 'bestiario') return 'A previsão aparece depois de meia hora no jogo, com pelo menos uma captura nova dessa espécie.';
   if (m.faltaMs === null) return m.tipo === 'captura' ? 'A previsão aparece depois de meia hora contando, com pelo menos uma captura.' : 'A previsão aparece quando a conta estiver ganhando XP.';
   if (m.naoFecha) return `⚠ Neste ritmo não fecha ${m.periodo === 'dia' ? 'hoje' : 'esta semana'}: faltariam mais ${fmtFalta(m.faltaMs)} de caçada.`;
   return `${m.estimado ? 'Cerca de ' : ''}${fmtFalta(m.faltaMs)} neste ritmo${m.faltaMs < 60 * 86400000 ? ` · ${fmtData(Date.now() + m.faltaMs)}` : ''}`;
 }
 function metaNumeros(m) {
+  if (m.tipo === 'bestiario') return `${nf(m.feito)} de ${nf(m.limite)} capturas`;
   if (m.tipo !== 'nivel') return `${nf(m.feito)} de ${nf(m.alvo)}`;
   return m.feito ? `nível ${Math.floor(m.feito)} de ${m.alvo}` : `até o nível ${m.alvo}`;
 }
@@ -25,6 +28,8 @@ function desenharMetas() {
   });
   inAnotar();
 }
+// Meta do Bestiário cumprida: um toque troca pela do nível seguinte.
+document.addEventListener('click', (e) => { const b = e.target.closest('.tri-prox'); if (b) { b.disabled = true; criarMetaBestiario({ depois: b.dataset.depois }); } });
 function metaCampos() {
   const t = $('#mt-tipo').value;
   document.querySelectorAll('#mt-form [data-so]').forEach((el) => { el.hidden = !el.dataset.so.split(' ').includes(t); });
@@ -44,7 +49,7 @@ function renderMetas() {
     metaEspecies = [];
     window.deck.invoke('deck:especies').then((l) => { metaEspecies = l || []; $('#mt-especies').innerHTML = metaEspecies.map((e) => `<option value="${esc(e[2])}"></option>`).join(''); });
   }
-  desenharMetas();
+  desenharMetas(); renderBestiario();
 }
 $('#mt-tipo').addEventListener('change', metaCampos);
 $('#mt-form').addEventListener('submit', async (e) => {
