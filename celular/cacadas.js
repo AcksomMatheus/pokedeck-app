@@ -4,7 +4,8 @@ const Cacadas = (() => {
   let conta = '';
   const tela = Caca.montar($('#ca-corpo'), {
     rola, conta: () => conta, pedir: (p) => pegar('/api/caca', p, 45000),
-    ir: () => { if (!podeTrocar) return; dlg.close(); abrirRotas(conta); }, podeIr: () => podeTrocar,
+    nome: () => contaDe(conta).nome, podeIr: () => podeTrocar, mudar: (id) => pegar('/api/trocar', { conta, mapa: '*', local: id }, 45000).finally(() => setTimeout(() => atualizar(true), 1500)),
+    antes: () => { if (!comTermos || leuTermos()) return true; dlg.close(); abrirRotas(conta); return false; }, // o aviso dos termos vem primeiro
   });
   const ENTRADAS = [['plano', 'Planejador', 'a melhor pro seu time', 'town_map', '#35c98a'], ['todas', 'Todas as caçadas', 'e quem aparece', 'poke_ball', '#4d8dff'], ['skins', 'Skins', 'da temporada', 'premier_ball', '#ff5fa2'], ['meus', 'IV e fusão', 'dos seus pokémon', 'dna_splicers', '#a86bff']];
   function entrada() {
@@ -22,5 +23,6 @@ const Cacadas = (() => {
   $('#cc-entrada').addEventListener('click', (e) => { const b = e.target.closest('[data-cc]'); if (b) abrir(b.dataset.cc); });
   sel.addEventListener('change', () => { conta = sel.value; tela.carregar(); });
   dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.closest('#ca-fechar')) dlg.close(); });
+  setInterval(() => { if (dlg.open && document.visibilityState === 'visible') tela.carregar(); }, 25000); // insígnia nova, nível e lugar mudam com a janela aberta
   return { entrada, abrir };
 })();

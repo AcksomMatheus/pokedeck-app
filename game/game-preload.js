@@ -619,9 +619,20 @@ const { ipcRenderer, webFrame } = require('electron');
       if (grade && !marcado(grade)) { vista = [...lista.querySelectorAll('[data-view]')].find(marcado) || null; grade.click(); }
       await ate(() => cartoesDe(lista).length, 3000);
       const antes = regioesDe(lista).find(marcado), alvo = mapa && regioesDe(lista).find((b) => b.dataset.map === mapa);
-      if (mapa && !alvo) return { ok: false, erro: 'Essa região não está mais na lista do jogo.' };
+      if (mapa && mapa !== '*' && !alvo) return { ok: false, erro: 'Essa região não está mais na lista do jogo.' };
       if (alvo && alvo !== antes) { volta = antes ? antes.dataset.map : null; alvo.click(); await espera(500); await ate(() => cartoesDe(lista).length, 3000); }
-      return await servico(lista);
+      // "*": quem chamou sabe a caçada, mas não a região. Passa por todas até ela aparecer.
+      const procurar = async (acha) => {
+        if (mapa !== '*' || acha()) return acha();
+        for (const m of regioesDe(lista).map((b) => b.dataset.map)) {
+          const b = regioesDe(lista).find((x) => x.dataset.map === m);
+          if (!b || marcado(b)) continue;
+          volta = antes ? antes.dataset.map : null; b.click(); await espera(350);
+          if (await ate(acha, 1200)) return acha();
+        }
+        return null;
+      };
+      return await servico(lista, procurar);
     } catch (e) { return { ok: false, erro: 'O jogo mudou a tela de caçadas. O PokeDeck precisa de uma atualização.' }; }
     finally {
       const lista = listaAberta();
@@ -657,9 +668,9 @@ const { ipcRenderer, webFrame } = require('electron');
     try { return await fazerTroca(pedido); } finally { trocando = false; }
   }
   async function fazerTroca({ mapa, local }) {
-    const r = await comLista(mapa, (lista) => {
-      const c = cartoesDe(lista).find((x) => x.dataset.id === local), go = c && c.querySelector('.ph-go');
-      if (!go) return { ok: false, erro: 'Esse local não está mais na lista do jogo.' };
+    const r = await comLista(mapa, async (lista, procurar) => {
+      const c = await procurar(() => cartoesDe(lista).find((x) => x.dataset.id === local)), go = c && c.querySelector('.ph-go');
+      if (!go) return { ok: false, erro: mapa === '*' ? 'Não achei essa caçada na lista do jogo. Se tiver uma busca ou filtro ligado nela, limpe e tente de novo.' : 'Esse local não está mais na lista do jogo.' };
       if (c.classList.contains('here')) return { ok: false, erro: 'Você já está nesse local.' };
       if (go.disabled) return { ok: false, erro: limpo(c.querySelector('.ph-warn.bad')) || limpo(go) || 'O jogo não deixa ir pra esse local agora.' };
       const nome = limpo(c.querySelector('.ph-pick strong'));

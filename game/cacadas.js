@@ -19,6 +19,9 @@ module.exports = async function cacadas(pedido) {
     const FORMAS = {
       golpes: (s) => /gk:[\w$]+\.gk\}\)\.filter\(/.test(s) && /\.og\)\.slice\(0,/.test(s), // os golpes que o pokémon tem agora
       nivel: (s) => /^function [\w$]+\(([\w$]+),([\w$]+)\)\{return \2==null\|\|!Number\.isFinite\(\2\)\?\1\.lv:Math\.max\(1,Math\.min\(\1\.lv,Math\.floor\(\2\)\)\)\}$/.test(s),
+      // A insígnia que falta pra um nível de caçada, e se o time aguenta: as mesmas contas que a lista do jogo mostra.
+      insignia: (s) => /^function [\w$]+\(([\w$]+),([\w$]+)\)\{if\(\2==null\)return null;let ([\w$]+)=[\w$]+\([\w$]+\(\2\)\);return \3!==null&&!\1\.includes\(\3\.id\)\?\3:null\}$/.test(s),
+      mortal: (s) => /^function [\w$]+\(([\w$]+),([\w$]+),([\w$]+),([\w$]+),([\w$]+)\)\{let ([\w$]+)=[\w$]+\(\1,\2,\3,\4,\5\);return \6!==null&&\6\.dano>=\6\.vida\}$/.test(s),
       nome: (s) => s.length < 90 && /`move::\$\{[\w$]+\.en\}`/.test(s),
     };
     function olhar(mod) {
@@ -36,7 +39,7 @@ module.exports = async function cacadas(pedido) {
         if (lidos.has(u)) continue;
         let txt = ''; try { txt = await (await fetch(u, { cache: 'force-cache' })).text(); } catch { continue; }
         lidos.add(u);
-        if (!/pokeAction\(|name:"Bulbasaur"|`move::\$\{/.test(txt)) continue;
+        if (!/pokeAction\(|name:"Bulbasaur"|`move::\$\{|\.dano>=[\w$]+\.vida/.test(txt)) continue;
         try { olhar(await import(u)); } catch {}
       }
       if (cls && !jogo) {
@@ -62,10 +65,14 @@ module.exports = async function cacadas(pedido) {
       if (!s) return erro(jogo ? 'O jogo ainda não carregou o time dessa conta. Tente de novo em alguns segundos.' : 'Não consegui ler os dados dessa conta no jogo. Tente de novo; se continuar, o PokeDeck precisa de uma atualização.');
       const nv = numero(tenta(() => jogo.playerStats().level)), ativo = s.party[s.active];
       if (p.op === 'campo') return { ok: true, campo: ativo ? linha(ativo, nv) : null };
-      const catalogo = tenta(() => jogo.huntCatalog());
+      const catalogo = tenta(() => jogo.huntCatalog()), insignias = textos(s.badges);
+      const caca = (h) => {
+        const lv = numero(h.level), pede = f.insignia ? tenta(() => f.insignia(insignias, h.level)) : null;
+        return { id: String(h.id), nivel: lv, fechada: !!h.disabled, pede: f.insignia ? (pede ? String(pede.leader) : '') : null, mortal: f.mortal && lv !== null && Array.isArray(h.monsters) && s.party.length ? tenta(() => !!f.mortal(h.id, h.level, h.monsters.map((m) => m.name), s, nv)) : null };
+      };
       return {
-        ok: true, nivel: nv, agora: agora(), campo: ativo ? ativo.uid : null, premium: (s.premiumUntil || 0) > Date.now(), insignias: textos(s.badges), pegos: textos(s.caught), skins: textos(s.skins),
-        ouro: numero(tenta(() => jogo.myGold())), doces: numero(s.candy), fechadas: Array.isArray(catalogo) ? catalogo.filter((h) => h && h.disabled).map((h) => String(h.id)) : [],
+        ok: true, nivel: nv, agora: agora(), campo: ativo ? ativo.uid : null, premium: (s.premiumUntil || 0) > Date.now(), insignias, pegos: textos(s.caught), skins: textos(s.skins),
+        ouro: numero(tenta(() => jogo.myGold())), doces: numero(s.candy), catalogo: Array.isArray(catalogo) ? catalogo.filter((h) => h && h.id).map(caca) : [],
         time: s.party.map((m) => linha(m, nv)), caixa: s.box.map((m) => linha(m, nv)),
       };
     };

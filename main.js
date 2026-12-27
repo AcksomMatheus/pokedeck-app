@@ -601,6 +601,12 @@ async function cacadasDoDeck(p) {
   if (op === 'uma') return caca.uma(c, String(id || '').slice(0, 80));
   if (op === 'pokemon') return caca.pokemon(c, novo === true);
   if (op === 'um' && Number.isSafeInteger(u)) return caca.umPokemon(c, u);
+  if (op === 'ir') { // só com o toque e a confirmação da pessoa: abre a lista do jogo e clica em Mover pra cá
+    if (!account(c)) return { ok: false, erro: 'Essa conta não existe mais.' };
+    const r = await trocarPeloCelular(c, '*', String(id || '').slice(0, 80));
+    caca.esquecer(c);
+    return r;
+  }
   return caca.tela(c, novo === true);
 }
 const golpesEmCampo = (id) => (account(id) ? caca.golpesEmCampo(id, (leituras.get(id) || {}).selvagens) : { ok: false });
