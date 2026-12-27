@@ -603,6 +603,16 @@ async function cacadasDoDeck(p) {
   if (op === 'uma') return caca.uma(c, String(id || '').slice(0, 80));
   if (op === 'pokemon') return caca.pokemon(c, novo === true);
   if (op === 'um' && Number.isSafeInteger(u)) return caca.umPokemon(c, u);
+  if (op === 'formacao') return caca.formacao(c, id ? String(id).slice(0, 80) : '', novo === true);
+  if (op === 'montar') { // só com a confirmação da pessoa: os mesmos dois pedidos da janela Equipe do jogo, um de cada vez
+    const lista = (l) => Array.isArray(l) && l.length > 0 && l.length <= 6 && l.every(Number.isSafeInteger);
+    if (!lista(p.uids) || !lista(p.antes) || !p.uids.includes(u)) return { ok: false, erro: 'Pedido inválido.' };
+    const nao = await caca.podeMontar(c, p.uids, u);
+    if (nao) return { ok: false, erro: nao };
+    const r = await mudarTime(c, p.uids, p.antes), r2 = r.ok ? await mudarPrincipal(c, u) : r;
+    caca.esquecer(c);
+    return r.ok && !r2.ok ? { ok: false, erro: `O time mudou, mas o principal não: ${r2.erro}` } : r2;
+  }
   if (op === 'ir') { // só com o toque e a confirmação da pessoa: abre a lista do jogo e clica em Mover pra cá
     if (!account(c)) return { ok: false, erro: 'Essa conta não existe mais.' };
     const r = await trocarPeloCelular(c, '*', String(id || '').slice(0, 80));

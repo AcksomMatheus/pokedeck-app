@@ -28,11 +28,12 @@ const AJUDA = [
     mais: [['O que é o Bom dia?', 'Quando você volta depois de pelo menos 3 horas longe, ele conta o que cada conta fez: horas, XP, níveis, shinys, locais e se alguma caiu. O botão <b>☀ Bom dia</b> abre o último de novo.'],
       ['Como ele sabe o tempo pro próximo nível?', 'Mede o XP que entrou nos últimos 15 minutos. No primeiro minuto usa o XP/h do painel do jogo e mostra um <b>~</b> na frente.']] },
 
-  { id: 'cacadas', grupo: 1, nome: 'Achar a melhor caçada', resumo: 'Planejador, lista de todas e o botão Ir', item: 'town_map', cor: '#35b56a', ir: ['cacadas', 'Abrir Caçadas'], foto: 'cacadas', aspecto: '1180 / 760',
-    marcas: [[2.8, 17, 'O Planejador põe em ordem pro seu time.'], [27.5, 17, 'A lista inteira, com quem aparece em cada uma.'], [2.6, 26, 'Escolha o objetivo: XP, tier, espécie nova ou skin.'], [2.6, 75, 'O Ir pergunta antes e leva a conta pra lá.']],
+  { id: 'cacadas', grupo: 1, nome: 'Achar a melhor caçada', resumo: 'Planejador, melhor time, lista de todas e o botão Ir', item: 'town_map', cor: '#35b56a', ir: ['cacadas', 'Abrir Caçadas'], foto: 'cacadas', aspecto: '1180 / 760',
+    marcas: [[2.8, 17, 'O Planejador põe em ordem pro seu time.'], [22.1, 17, 'O melhor time com os seus pokémon.'], [41.4, 17, 'A lista inteira, com quem aparece em cada uma.'], [2.6, 26, 'Escolha o objetivo: XP, tier, espécie nova ou skin.'], [2.6, 75, 'O Ir pergunta antes e leva a conta pra lá.']],
     texto: ['O XP/h é uma estimativa: a tabela do próprio jogo, corrigida pelo seu nível, pelos golpes do time e pelos seus recordes.', 'Em <b>Todas as caçadas</b>, toque no seu principal pra ver só onde ele tem vantagem, ou escolha um tipo de golpe. Insígnia nova libera as caçadas em segundos.'],
-    mais: [['O que é a nota de IV?', 'De 0 a 100, contando só o IV que vira dano na caçada. A aba <b>IV e fusão</b> também mostra a chance e o custo médio de cada nível de fusão.'],
-      ['E a aba Skins?', 'Mostra as da temporada, onde caçar cada uma e quais você já tem.'], ['Isso muda alguma coisa no jogo?', 'Só o botão Ir, e só depois que você confirma. O resto é consulta. A mesma tela está no celular.']] },
+    mais: [['Como ele monta o melhor time?', 'A aba <b>Melhor time</b> compara todos os seus pokémon, do time e do PC do jogo. Só quem está em campo luta: primeiro vem quem bate mais na caçada, depois os cinco que mais aumentam o dano dele com sinergia, combos e passivas. Junto vem a caçada que mais rende pra esse time. Pra uma caçada só, abra ela e clique em <b>Montar o melhor time pra cá</b>.'],
+      ['O que é a nota de IV?', 'De 0 a 100, contando só o IV que vira dano na caçada. A aba <b>IV e fusão</b> também mostra a chance e o custo médio de cada nível de fusão.'],
+      ['E a aba Skins?', 'Mostra as da temporada, onde caçar cada uma e quais você já tem.'], ['Isso muda alguma coisa no jogo?', 'Só os botões Ir e Usar este time, e só depois que você confirma. O resto é consulta. A mesma tela está no celular.']] },
 
   { id: 'tipos', grupo: 1, nome: 'Vantagem de tipo', resumo: 'Em quem o seu pokémon bate forte', item: 'fire_stone', cor: '#ef7d3a', ir: ['tipos', 'Abrir Tipos'], foto: 'tipos', aspecto: '1180 / 900',
     marcas: [[2.4, 13.3, 'Escolha a conta.'], [66, 19.8, 'Em quem ele bate forte.'], [34, 36, 'De quem ele apanha.'], [2.4, 83.5, 'Como ele vai nos selvagens da caçada de agora.']],

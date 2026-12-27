@@ -783,7 +783,7 @@ const { ipcRenderer, webFrame } = require('electron');
       const procurar = async (acha) => {
         if (mapa !== '*' || acha()) return acha();
         for (const m of regioesDe(lista).map((b) => b.dataset.map)) {
-          const b = regioesDe(lista).find((x) => x.dataset.map === m);
+          const b = regioesDe(listaAberta() || lista).find((x) => x.dataset.map === m);
           if (!b || marcado(b)) continue;
           volta = antes ? antes.dataset.map : null; b.click(); await espera(350);
           if (await ate(acha, 1200)) return acha();
@@ -827,7 +827,7 @@ const { ipcRenderer, webFrame } = require('electron');
   }
   async function fazerTroca({ mapa, local }) {
     const r = await comLista(mapa, async (lista, procurar) => {
-      const c = await procurar(() => cartoesDe(lista).find((x) => x.dataset.id === local)), go = c && c.querySelector('.ph-go');
+      const c = await procurar(() => cartoesDe(listaAberta() || lista).find((x) => x.dataset.id === local)), go = c && c.querySelector('.ph-go');
       if (!go) return { ok: false, erro: mapa === '*' ? 'Não achei essa caçada na lista do jogo. Se tiver uma busca ou filtro ligado nela, limpe e tente de novo.' : 'Esse local não está mais na lista do jogo.' };
       if (c.classList.contains('here')) return { ok: false, erro: 'Você já está nesse local.' };
       if (go.disabled) return { ok: false, erro: limpo(c.querySelector('.ph-warn.bad')) || limpo(go) || 'O jogo não deixa ir pra esse local agora.' };

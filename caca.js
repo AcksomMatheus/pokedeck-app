@@ -11,9 +11,13 @@ const D = require('./cacadas.json');
 const tipos = require('./tipos');
 const { notaDe, raridadeDe } = require('./nota');
 const { porHora, fatorTier, PADRAO } = require('./sorte');
+const { criarFormacao, regrasDe, PADRAO: FORMACAO } = require('./formacao');
 
 const DO_JOGO = Object.fromEntries(tipos.TIPOS.map((t) => [t.jogo, t.id]));
 const TABELA = tipos.dados().tabela, ESPECIES = new Map(tipos.dados().especies.map((e) => [e[0], { sp: e[0], dex: e[1], nome: e[2], tipos: e[3] }]));
+// As evoluções de fora dos 151 (Crobat, Steelix...) nunca são selvagens, mas podem estar no time e no PC do jogo.
+for (const [sp, [dex, nome, ts, ...resto]] of Object.entries(FORMACAO.especies)) { D.especies[sp] = [dex, ...resto]; ESPECIES.set(sp, { sp, dex, nome, tipos: ts.map((t) => DO_JOGO[t]) }); }
+for (const [id, g] of Object.entries(FORMACAO.golpes)) D.golpes[id] = D.golpes[id] || g;
 const limitar = (v, a, b) => Math.max(a, Math.min(b, v));
 const mediana = (l) => { const o = [...l].sort((a, b) => a - b), m = o.length >> 1; return !o.length ? null : o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2; };
 
@@ -162,6 +166,7 @@ function criarCaca({ pagina, account, logado, recordesDa, chaveLocal, idDoLocal,
     const r = await pagina(id, { op: 'ler' }, 30000);
     if (r.ok) {
       const serve = (m) => D.especies[m.sp] && ESPECIES.has(m.sp) && m.lv > 0;
+      r.noJogo = r.time.map((m) => m.u); // o time inteiro, até quem não entra nas contas
       r.time = r.time.filter(serve).map((m) => ({ ...m, noTime: true })); r.caixa = r.caixa.filter(serve); r.todos = [...r.time, ...r.caixa];
       lidas.set(id, { em: Date.now(), r });
     }
@@ -197,7 +202,7 @@ function criarCaca({ pagina, account, logado, recordesDa, chaveLocal, idDoLocal,
     if (!t) return null;
     const minhas = new Set(conta ? conta.skins : []), vestidas = new Set(conta ? conta.todos.map((m) => m.sk).filter(Boolean) : []);
     const [veste, cai] = D.umaSkinEm, bonus = conta && conta.premium ? 1.1 : 1;
-    return { id: t.id, nome: TEMPORADAS[t.id] || t.id, de: t.de, ate: t.ate, veste, cai, porVencido: (1 / veste + 1 / cai) * bonus, lista: t.skins.map((skin) => ({ skin, sp: spDaSkin(skin), tem: minhas.has(skin) || vestidas.has(skin) })).filter((x) => ESPECIES.has(x.sp)) };
+    return { id: t.id, nome: TEMPORADAS[t.id] || t.id, de: t.de, ate: t.ate, veste, cai, porVencido: (1 / veste + 1 / cai) * bonus, lista: t.skins.map((skin) => ({ skin, sp: spDaSkin(skin), tem: minhas.has(skin) || vestidas.has(skin) })).filter((x) => ESPECIES.has(x.sp) && !FORMACAO.especies[x.sp]) };
   }
 
   // A lista inteira e, com a conta no jogo, as contas de cada caçada pra ela. Sem conta (ou fora do jogo) a lista abre igual.
@@ -262,6 +267,111 @@ function criarCaca({ pagina, account, logado, recordesDa, chaveLocal, idDoLocal,
     return { ok: true, melhores: [...new Set([...l.slice(0, 4), ...(dele ? [dele] : [])])].map(ver), contra: dele ? h.sps.map((sp) => { const g = golpeForte(dele.m, golpesDe(dele.m), ESPECIES.get(sp).tipos); return { sp, golpe: g.nome, tipo: g.tipo, vezes: g.vezes }; }) : [], quem: dele ? ver(dele) : null };
   }
 
+  // ---------- A melhor formação ----------
+  // Compara o time e o PC do jogo: pra cada caçada aberta, quem luta melhor nela e os cinco companheiros que mais aumentam o
+  // dano dele. Com "qual", só essa caçada. Quem diz se o time aguenta é o próprio jogo, perguntado com o time já trocado.
+  const PRINCIPAIS = 24, MOSTRAR = 8, folga = () => new Promise((r) => setImmediate(r));
+  async function formacao(id, qual, novo) {
+    if (!account(id) || !logado(id)) return { ok: false, erro: 'Entre no jogo com essa conta pra montar o melhor time dela.' };
+    const eu = await ler(id, novo);
+    if (!eu.ok) return eu;
+    if (!eu.time.length) return { ok: false, erro: 'Não achei o time dessa conta no jogo.' };
+    if (!eu.nivel) return { ok: false, erro: 'Não consegui ler o nível dessa conta no jogo. Tente de novo.' };
+    const t = await tela(id), F = criarFormacao({ regras: regrasDe(eu.regras, DO_JOGO), tiposDe: (sp) => ESPECIES.get(sp).tipos, dexDe: (sp) => ESPECIES.get(sp).dex });
+    const porId = new Map(cacadas.map((h) => [h.id, h])), linhas = t.cacadas.filter((l) => (qual ? l.id === qual : !l.trava && l.risco !== 'acima' && l.xp > 0));
+    if (!linhas.length) return { ok: false, erro: qual ? 'Essa caçada não existe mais no jogo.' : 'Nenhuma caçada aberta dá XP no seu nível agora.' };
+
+    // O dano por segundo de um pokémon numa caçada, separado por tipo de golpe.
+    const memo = memos();
+    function perfil(m, h) {
+      const x = memo(m), golpes = x.golpes || (x.golpes = golpesDe(m)), por = x.tipos || (x.tipos = new Map()), partesDele = new Map();
+      let total = 0;
+      for (const [sp, p] of partes(h)) {
+        const alvo = ESPECIES.get(sp).tipos, k = alvo.join();
+        if (!por.has(k)) por.set(k, luta(m, alvo, golpes));
+        const l = por.get(k); total += p * l.dps;
+        golpes.forEach((g, i) => { if (l.veio[i]) partesDele.set(DO_JOGO[g.tipo], (partesDele.get(DO_JOGO[g.tipo]) || 0) + p * l.dps * l.veio[i]); });
+      }
+      for (const [k, v] of partesDele) partesDele.set(k, v / (total || 1));
+      return { dps: total, partes: partesDele };
+    }
+    const especiesDe = (l) => l.map((m) => m.sp);
+    // Os mais fortes de cada espécie: dois pra principal, porque os golpes mudam, e um pra companheiro.
+    const neutro = new Map(eu.todos.map((m) => [m, perfil(m, { sps: ['ditto'], peso: 0 }).dps])), daEspecie = new Map();
+    for (const m of [...eu.todos].sort((a, b) => neutro.get(b) - neutro.get(a) || !!b.noTime - !!a.noTime)) { const l = daEspecie.get(m.sp) || []; if (l.length < 2) daEspecie.set(m.sp, [...l, m]); }
+    const topo = Math.max(...neutro.values()) || 1, reservas = [...daEspecie].map(([sp, [m]]) => ({ sp, m, forca: neutro.get(m) / topo })), principais = [...new Set([...[...daEspecie.values()].flat(), ...eu.time])];
+
+    // O time de hoje em cada caçada. O XP/h segue a raiz do dano, como no planejador, com uma régua só
+    // pra todas as caçadas: ela é acertada pra dar o número do planejador na melhor caçada do time de hoje.
+    const hoje = new Map(linhas.map((l) => {
+      const h = porId.get(l.id), op = eu.time.map((m) => { const p = perfil(m, h); return { m, dano: p.dps * F.vezes([m.sp, ...especiesDe(eu.time.filter((x) => x !== m))], p.partes) }; }).sort((a, b) => b.dano - a.dano);
+      return [l.id, op[0]];
+    }));
+    let regua = 1;
+    const xpCom = (l, dano) => ((l.xp || 0) / Math.sqrt(l.encaixe || 1)) * Math.sqrt(dano) * regua, xpHoje = (l) => xpCom(l, hoje.get(l.id).dano);
+    const seguras = linhas.filter((l) => l.risco !== 'pesada').sort((a, b) => xpHoje(b) - xpHoje(a)), base = qual ? linhas[0] : seguras.find((l) => l.risco === 'ok') || seguras[0] || linhas[0];
+    if (base.xp) regua = base.xp / xpHoje(base);
+    const valor = (l, dano) => (qual ? dano : xpCom(l, dano));
+    await folga();
+    const pares = [];
+    for (const [i, m] of principais.entries()) { if (i % 40 === 39) await folga(); let melhor = null; for (const l of linhas) { const p = perfil(m, porId.get(l.id)), v = valor(l, p.dps); if (!melhor || v > melhor.v) melhor = { m, l, p, v }; } pares.push(melhor); }
+    pares.sort((a, b) => b.v - a.v);
+    const montados = [];
+    for (const x of pares.slice(0, PRINCIPAIS)) { montados.push({ m: x.m, com: F.companheiros(x.m.sp, x.p.partes, reservas).map((r) => r.m) }); await folga(); }
+    for (const m of eu.time) montados.push({ m, com: eu.time.filter((x) => x !== m) }); // o time de hoje também concorre
+    const nota = (l, m, com) => { const p = perfil(m, porId.get(l.id)); return p.dps * F.vezes([m.sp, ...especiesDe(com)], p.partes); };
+    const fila = linhas.map((l) => { const op = montados.map((x) => ({ ...x, dano: nota(l, x.m, x.com) })).sort((a, b) => b.dano - a.dano); return { l, op, v: valor(l, op[0].dano) }; }).sort((a, b) => b.v - a.v);
+
+    // Refaz os companheiros pra cada caçada da frente e pergunta ao jogo se o time aguenta, em ordem, até ter o bastante.
+    const prontos = [], naoAguenta = [];
+    for (let i = 0; i < fila.length && i < 36 && prontos.length < MOSTRAR; i += 12) {
+      const lote = [];
+      for (const { l, op } of fila.slice(i, i + 12)) {
+        const vistos = new Set();
+        for (const x of op) {
+          if (vistos.has(x.m) || vistos.size === (qual ? 6 : 3)) continue;
+          vistos.add(x.m);
+          const com = F.companheiros(x.m.sp, perfil(x.m, porId.get(l.id)).partes, reservas).map((r) => r.m), dano = nota(l, x.m, com);
+          lote.push({ l, m: x.m, ...(dano >= x.dano ? { com, dano } : { com: x.com, dano: x.dano }) });
+        }
+        await folga();
+      }
+      const r = await pagina(id, { op: 'risco', pedidos: lote.map((x) => ({ id: x.l.id, u: x.m.u, uids: [x.m, ...x.com].map((m) => m.u) })) }, 30000).catch(() => null);
+      lote.forEach((x, j) => { x.mortal = r && r.ok ? r.mortal[j] : null; x.v = valor(x.l, x.dano); });
+      for (const { l } of fila.slice(i, i + 12)) {
+        const l0 = lote.filter((x) => x.l === l).sort((a, b) => b.v - a.v), bom = l0.find((x) => !x.mortal);
+        if (bom) prontos.push(bom); else naoAguenta.push(l0[0]);
+      }
+    }
+    const riscoCom = (x) => { const r = riscoDe(porId.get(x.l.id).tabela, x.l.nivel, eu.nivel); return x.mortal === null ? r : x.mortal ? 'pesada' : r === 'ok' ? 'ok' : 'cansa'; };
+    const l0 = (prontos.length ? prontos : naoAguenta).map((x) => ({ ...x, risco: riscoCom(x) })).sort((a, b) => b.v - a.v);
+    if (!l0.length) return { ok: false, erro: 'Não consegui montar um time com os pokémon dessa conta.' };
+    const primeiro = l0.find((x) => x.risco === 'ok') || l0[0], ordem = [primeiro, ...l0.filter((x) => x !== primeiro)].slice(0, MOSTRAR); // como no planejador: a primeira é uma segura
+    const agora = new Set(eu.time.map((m) => m.u));
+    const pronto = (x) => {
+      const p = perfil(x.m, porId.get(x.l.id)), h0 = hoje.get(x.l.id), antes = h0.dano, mesmo = x.dano < antes * 1.01; // menos de 1% não vale a troca
+      const time = mesmo ? [h0.m, ...eu.time.filter((m) => m !== h0.m)] : [x.m, ...x.com], ex = F.explicar(especiesDe(time), mesmo ? perfil(h0.m, porId.get(x.l.id)).partes : p.partes);
+      return {
+        id: x.l.id, nome: x.l.nome, nivel: x.l.nivel, trava: x.l.trava || '', lider: x.l.lider, risco: mesmo && h0.m.u === eu.campo ? x.l.risco : x.risco, xp: x.l.xp === null ? null : Math.round(xpCom(x.l, mesmo ? antes : x.dano)), sps: x.l.sps.map(([sp]) => sp),
+        dano: Math.round(mesmo ? antes : x.dano), danoHoje: Math.round(antes), mesmo, sinergia: ex.sinergia, combos: ex.combos, combosPct: ex.combosPct, mais: ex.mais,
+        time: time.map((m, i) => ({ ...resumo(m), tipos: ESPECIES.get(m.sp).tipos, ef: m.ef, caido: m.hp === 0, novo: !agora.has(m.u), traz: ex.traz[i] })),
+      };
+    };
+    return {
+      ok: true, qual: qual || '', nivel: eu.nivel, agora: eu.agora, campo: eu.campo, antes: eu.noJogo, quantos: eu.todos.length, medido: t.medido, hoje: base ? { id: base.id, nome: base.nome, xp: base.xp } : null,
+      tipos: t.tipos, especies: t.especies, lista: ordem.map(pronto),
+    };
+  }
+  // Antes de mandar a troca: os escolhidos ainda estão com a conta, e o principal está de pé.
+  async function podeMontar(id, uids, u) {
+    if (!account(id) || !logado(id)) return 'Essa conta está fora do jogo.';
+    const eu = await ler(id, true);
+    if (!eu.ok) return eu.erro;
+    const m = eu.todos.find((x) => x.u === u);
+    if (uids.some((x) => !eu.todos.some((y) => y.u === x))) return 'Um dos pokémon desse time não está mais com você. Abra de novo e confira.';
+    return m.hp === 0 ? `${resumo(m).nome} está desmaiado. Cure ele no jogo antes.` : '';
+  }
+
   // Os pokémon da conta com a nota de caçada e a fusão possível.
   async function pokemon(id, novo) {
     if (!account(id) || !logado(id)) return { ok: false, erro: 'Essa conta está fora do jogo.' };
@@ -308,7 +418,7 @@ function criarCaca({ pagina, account, logado, recordesDa, chaveLocal, idDoLocal,
   }
   const nomeDaSkin = (skin) => { const e = ESPECIES.get(spDaSkin(skin)), t = Object.keys(TEMPORADAS).find((x) => String(skin).endsWith(`-${x}`)); return `${e ? e.nome : 'pokémon'}${t ? ` de ${TEMPORADAS[t]}` : ' com skin'}`; };
   const esquecer = (id) => lidas.delete(id);
-  return { atualizar, esquecer, tela, uma, pokemon, umPokemon, golpesEmCampo, campo, nomeDaSkin };
+  return { atualizar, esquecer, tela, uma, formacao, podeMontar, pokemon, umPokemon, golpesEmCampo, campo, nomeDaSkin };
 }
 
 module.exports = { criarCaca, D, ESPECIES, DO_JOGO, tierDe, forca, vida, intervalo, golpesDe, dano, luta, dps, naCacada, cheio, notaCaca, pesos, fusao, fatorXp, riscoDe, temporadaAgora, emPortugues };

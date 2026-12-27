@@ -1,7 +1,7 @@
 // PokeDeck, aba 🗺 Caçadas. O desenho é o mesmo do celular (celular/caca.js); aqui ficam só a conta escolhida e a releitura.
 let caConta = '', caLidoEm = 0;
 const caTela = Caca.montar($('#ca-corpo'), { rola: $('#page-cacadas'), conta: () => caConta, pedir: (p) => window.deck.invoke('deck:cacadas', p),
-  nome: () => (state.accounts.find((a) => a.id === caConta) || { name: 'a conta' }).name, podeIr: () => true, mudar: (id) => window.deck.invoke('deck:cacadas', { op: 'ir', conta: caConta, id }) });
+  nome: () => (state.accounts.find((a) => a.id === caConta) || { name: 'a conta' }).name, podeIr: () => true, montar: (p) => window.deck.invoke('deck:cacadas', { op: 'montar', conta: caConta, ...p }), mudar: (id) => window.deck.invoke('deck:cacadas', { op: 'ir', conta: caConta, id }) });
 function caLer(novo) { caLidoEm = Date.now(); return caTela.carregar(novo); }
 function renderCacadas() {
   const sel = $('#ca-conta');
