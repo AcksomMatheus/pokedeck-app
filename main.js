@@ -5,7 +5,7 @@
 // (a extensão que fizemos, agora embutida) e a leitura que alimenta o Início do app.
 // Com a tela dividida, todas as contas aparecem juntas, cada uma na sua célula.
 // Aqui também ficam o diário (diario.json), o vigia (sem XP, página travada) e a economia (fundo sem som/animação, limite de MB).
-const { app, BrowserWindow, BaseWindow, WebContentsView, ipcMain, session, screen, shell, Tray, Menu, Notification, nativeImage, dialog, clipboard, ClipboardItem, powerMonitor } = require('electron');
+const { app, BrowserWindow, BaseWindow, WebContentsView, ipcMain, session, screen, shell, Tray, Menu, Notification, nativeImage, dialog, clipboard, ClipboardItem, powerMonitor, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -17,6 +17,7 @@ const { criarCapturas } = require('./capturas');
 const { notaDe, raridadeDe } = require('./nota');
 const { criarMetas } = require('./metas');
 const { criarBestiario } = require('./bestiario');
+const { criarSorte } = require('./sorte');
 const { criarLimpeza } = require('./limpeza');
 const { criarMini, arrumar: arrumarMini } = require('./mini');
 const { criarCelular, arrumar: arrumarCelular, conselho } = require('./celular');
@@ -292,6 +293,7 @@ function verBomDia() {
 // ---------- Janela ----------
 let win = null, tray = null, quitting = false;
 let bestiario = null; // bestiario.js
+let sorte = null; // 🍀 medidor de sorte (sorte.js)
 let capturas = null, metas = null; // histórico de capturas (capturas.js) e metas (metas.js)
 let album = null;     // 📸 álbum de raros (album.js)
 let limpeza = null;   // 🧹 zerar capturas e apagar dados de contas que saíram (limpeza.js)
@@ -1164,6 +1166,7 @@ function nomeDaEspecie(sp) {
 const detalheTier = (s) => `${s.shiny ? '✦ ' : ''}${String(s.nome || '').trim().slice(0, 40) || nomeDaEspecie(String(s.sp || '').slice(0, 40)) || 'pokémon'}${Number.isFinite(s.nivel) ? ` Lv ${s.nivel}` : ''}`;
 const emLocal = (s) => (s.local ? ` em ${String(s.local).slice(0, 80)}` : '');
 function onTierVisto(id, s) {
+  sorte.visto(id, s);
   if (album) album.visto(id, s);
   const a = account(id);
   if (!a || !s || !config.avisos.tierS || !tierVale(s.tier, config.avisos.tierMin)) return;
@@ -1186,6 +1189,7 @@ function onCaptura(id, s) {
   if (album) album.pego(id, s);
   const x = capturas.guardar(id, s);
   if (!x) return;
+  sorte.captura(id, s);
   metas.captura(x);
   send('deck:captura', { id });
 }
@@ -1315,6 +1319,8 @@ function setupIpc() {
     mudarCamera(f, e.sender); // a conta que girou a rodinha já aplicou sozinha
     clearTimeout(cameraSalvar); cameraSalvar = setTimeout(() => { saveConfig(); pushState(); }, 400);
   });
+  ipcMain.on('game:vencidos', (e, m) => { const id = idOfSender(e.sender); if (id) sorte.vencidos(id, m); });
+  ipcMain.handle('deck:sorte', (_e, q) => sorte.resumo(q && typeof q === 'object' ? q : {}));
   ipcMain.on('game:tierVisto', (e, t) => { const id = idOfSender(e.sender); if (id) onTierVisto(id, t); });
   ipcMain.on('game:tierPego', (e, t) => { const id = idOfSender(e.sender); if (id) onTierPego(id, t); });
   ipcMain.on('game:captura', (e, c) => { const id = idOfSender(e.sender); if (id) onCaptura(id, c); });
@@ -1328,6 +1334,8 @@ function setupIpc() {
   ipcMain.handle('deck:bestiario', (_e, id) => bestiario.tudo(String(id || '')));
   ipcMain.handle('deck:inicio', async () => ({ ...(await painelDoCelular()), metas: metas.snapshot() }));
   ipcMain.handle('deck:meta:criar', async (_e, d) => ({ ...(await metas.criar(d && typeof d === 'object' ? d : {})), metas: metas.snapshot() }));
+  ipcMain.handle('deck:meta:editar', async (_e, id, d) => ({ ...(await metas.editar(id, d && typeof d === 'object' ? d : {})), metas: metas.snapshot() }));
+  ipcMain.handle('deck:meta:ajustar', async (_e, id, alvo) => ({ ...(await metas.ajustar(id, alvo)), metas: metas.snapshot() }));
   ipcMain.handle('deck:meta:apagar', (_e, id) => { metas.apagar(id); return metas.snapshot(); });
   ipcMain.handle('deck:especies', () => require('./especies.json'));
   ipcMain.handle('deck:soltar', (_e, id) => { soltar(id); return snapshot(); });
@@ -1415,7 +1423,7 @@ function setupIpc() {
     if (r.response !== 0) return snapshot();
     closeAccount(id);
     config.accounts = config.accounts.filter((x) => x.id !== id);
-    capturas.contaSaiu(id, a.name); metas.contaSaiu(id); bestiario.contaSaiu(id);
+    capturas.contaSaiu(id, a.name); metas.contaSaiu(id); bestiario.contaSaiu(id); sorte.contaSaiu(id, a.name);
     memoria.delete(id); logadoDesde.delete(id); semAnimacao.delete(id); ecoCss.delete(id);
     fixarPrincipal();
     if (config.selected === id) config.selected = config.accounts[0] ? config.accounts[0].id : null;
@@ -1507,6 +1515,7 @@ app.on('second-instance', showWin);
 app.on('before-quit', () => {
   quitting = true; diarioSujo = true; saveDiario();
   if (capturas) capturas.salvar();
+  if (sorte) sorte.salvar();
   if (metas) metas.salvar(true);
   for (const a of config.accounts) try { session.fromPartition(partitionOf(a.id)).cookies.flushStore(); } catch {}
 });
@@ -1541,7 +1550,9 @@ app.whenReady().then(() => {
   tirarBeta();
   capturas = criarCapturas({ pasta: dataFile('capturas'), nomeDaEspecie, account, anotarErro });
   metas = criarMetas({ readJson, writeJson, notify, account, contas: () => config.accounts, leituras, nomeDaEspecie, avisar: () => config.avisos.meta !== false, inicial: inicialDaMeta, mudou: pushState, bestiario: (conta, sp, nivel) => bestiario.daMeta(conta, sp, nivel), avisarBest: notifyCelular });
+  sorte = criarSorte({ readJson, writeJson, account });
   bestiario = criarBestiario({
+    sorte: sorte.leitura,
     pagina: (id, pedido, prazo) => pedirExtras(id, pedido, prazo, require('./game/bestiario')), contas: () => config.accounts, account, logado: (id) => !!(leituras.get(id) || {}).logado, metas, readJson, writeJson, nomeDaEspecie,
     tiposDa: (sp) => { const e = tipos.dados().especies.find((x) => x[0] === sp), t = e && tipos.TIPOS.find((x) => x.id === e[3][0]); return t ? { cor: t.cor, tipo: t.id } : { cor: '#5fb4ff', tipo: '' }; },
     ligado: () => config.avisos.bestiario !== false, avisar: notifyCelular, mudou: pushState,
@@ -1556,14 +1567,14 @@ app.whenReady().then(() => {
     avisar: () => send('deck:album'),
   });
   limpeza = criarLimpeza({
-    contas: () => config.accounts, diario: () => diario, recordes: () => recordes, capturas, album,
+    contas: () => config.accounts, diario: () => diario, recordes: () => recordes, capturas, album, sorte,
     salvar: () => { diarioSujo = true; saveDiario(); saveRecordes(); fs.rmSync(dataFile('beta-antigo.json'), { force: true }); avisarRecordes(); send('deck:captura', {}); },
   });
   extensoes = criarExtensoes({ app, ipcMain, dialog, shell, session, Menu, BrowserWindow, WebContentsView, readJson, writeJson, pushState, account, contas: () => config.accounts, views, partitionOf, hostJogo: GAME_HOST, icone: fs.existsSync(ICON) ? ICON : undefined, janela: () => (win && !win.isDestroyed() ? win : null) });
   mini = criarMini({ BrowserWindow, screen, ipcMain, config: () => config, saveConfig, contas: contasDoMini, abrirConta: irParaConta, abrirApp: showWin, mudou: pushState, icone: fs.existsSync(ICON) ? ICON : undefined });
   celular = criarCelular({
     config: () => config, saveConfig, mudou: pushState, anotarErro, painel: painelDoCelular, bonequinho: bonequinhoDaConta, resumo: resumoDoCelular, cacadas: cacadasDoCelular,
-    capturas: capturas.buscar, ficha: fichaDaCaptura, quantas: (conta) => capturas.quantas({ conta }), zerar: zerarCapturas, readJson, writeJson, notify, rotas: rotasDoCelular, trocar: trocarPeloCelular, time: timeDoCelular, nota: notaDe, principal: mudarPrincipal, mudarTime, bolas: bolasDoCelular, mudarBolas, extras: extrasDoCelular, bestiario: bestiario.tudo, bestiarioPegar: bestiario.pegar, bestiarioMeta: async (d) => { const r = await metas.criar({ ...d, tipo: 'bestiario' }); if (r.ok) pushState(); return r; }, venda: vendaDoCelular, regras: regrasDoCelular, soEmCasa: true,
+    capturas: capturas.buscar, sorte: sorte.resumo, ficha: fichaDaCaptura, quantas: (conta) => capturas.quantas({ conta }), zerar: zerarCapturas, readJson, writeJson, notify, rotas: rotasDoCelular, trocar: trocarPeloCelular, time: timeDoCelular, nota: notaDe, principal: mudarPrincipal, mudarTime, bolas: bolasDoCelular, mudarBolas, extras: extrasDoCelular, bestiario: bestiario.tudo, bestiarioPegar: bestiario.pegar, bestiarioMeta: async (d) => { const r = await metas.criar({ ...d, tipo: 'bestiario' }); if (r.ok) pushState(); return r; }, venda: vendaDoCelular, regras: regrasDoCelular, soEmCasa: true,
   });
   createWindow();
   celular.aplicar();
@@ -1581,6 +1592,10 @@ app.whenReady().then(() => {
   setInterval(() => { try { verBomDia(); } catch {} }, 30000);
   setInterval(saveDiario, 60000);
   setInterval(() => metas.salvar(), 60000);
+  setInterval(() => sorte.salvar(), 60000);
+  // As chances de Tier A e S que o jogo publica (sem login). Se não vier, valem as últimas guardadas.
+  const lerChances = () => net.fetch(new URL('/api/porta/captura', GAME).href, { credentials: 'omit' }).then((r) => (r.ok ? r.json() : null)).then((d) => sorte.chances(d)).catch(() => {});
+  setInterval(lerChances, 6 * 3600000); setTimeout(lerChances, 8000);
   setTimeout(() => capturas.podar(), 90000);
   setInterval(() => { try { vigiarPaginas(); } catch {} }, 30000);
   setInterval(() => { try { medirMemoria(); } catch {} }, 60000);

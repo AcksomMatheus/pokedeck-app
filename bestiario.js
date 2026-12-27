@@ -4,7 +4,7 @@
 const n0 = (n) => Math.round(n).toLocaleString('pt-BR');
 const ganhoDe = (prox) => (prox === 'tonto' ? '+1% de chance de atordoar' : '+1% de chance de Tier A, S e shiny');
 
-function criarBestiario({ pagina, contas, account, logado, metas, readJson, writeJson, nomeDaEspecie, tiposDa, ligado, avisar, mudou }) {
+function criarBestiario({ pagina, contas, account, logado, metas, readJson, writeJson, nomeDaEspecie, tiposDa, ligado, avisar, mudou, sorte }) {
   const lido = readJson('bestiario.json', { visto: {} });
   const visto = lido.visto && typeof lido.visto === 'object' ? lido.visto : {}; // conta -> { nick, sp: { espécie: maior nível já visto pronto } }
   const cartoes = new Map(); // conta -> { prontos, sp, falta }
@@ -33,6 +33,7 @@ function criarBestiario({ pagina, contas, account, logado, metas, readJson, writ
   async function ler(id) {
     const r = await pagina(id, { op: 'resumo' }, 25000);
     if (!account(id)) return cartoes.delete(id);
+    if (r.ok && sorte) sorte(id, r.sorte);
     if (r.ok) anotar(id, r); else if (!logado(id)) cartoes.delete(id);
   }
   let lendo = false;

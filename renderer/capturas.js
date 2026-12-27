@@ -3,6 +3,12 @@ const capImg = (sp) => `https://pokehunt.com.br/assets/pokemon/gba/front/${encod
 const CAP_IV = ['HP', 'Ataque', 'Defesa', 'Atq. Esp.', 'Def. Esp.', 'Velocidade'];
 let capOrdem = { col: 'quando', dir: -1 }, capPagina = 0, capPedido = 0, capTimer = null;
 
+async function carregarSorte() {
+  const conta = $('#cap-conta').value, dias = $('#cap-dias').value;
+  const d = await window.deck.invoke('deck:sorte', { conta, dias: Number(dias) });
+  if (d && page === 'capturas' && conta === $('#cap-conta').value && dias === $('#cap-dias').value) Sorte.desenhar($('#cap-sorte'), d);
+}
+setInterval(() => { if (page === 'capturas') carregarSorte(); }, 20000);
 async function carregarCapturas() {
   const n = ++capPedido;
   const r = await window.deck.invoke('deck:capturas', {
@@ -55,10 +61,12 @@ function renderCapturas() {
     sel.innerHTML = `<option value="">Todas as contas</option>${state.accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}`;
     sel.value = state.accounts.some((a) => a.id === filtro) ? filtro : '';
   }
+  carregarSorte();
   carregarCapturas();
 }
 const capFiltrou = () => { capPagina = 0; carregarCapturas(); };
 for (const id of ['#cap-conta', '#cap-tier', '#cap-shiny', '#cap-local', '#cap-dias']) $(id).addEventListener('change', capFiltrou);
+for (const id of ['#cap-conta', '#cap-dias']) $(id).addEventListener('change', carregarSorte);
 $('#cap-busca').addEventListener('input', () => { clearTimeout(capTimer); capTimer = setTimeout(capFiltrou, 200); });
 $('#cap-ant').addEventListener('click', () => { capPagina--; carregarCapturas(); });
 $('#cap-prox').addEventListener('click', () => { capPagina++; carregarCapturas(); });

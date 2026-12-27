@@ -334,6 +334,9 @@ body.com-upd #pages { top: 44px; }
 /* 0.7.9: Capturas, Metas e janela solta */
 .cap-filtros, #mt-form { flex-wrap: wrap; margin-bottom: 14px; }
 .cap-filtros select { max-width: 220px; }
+#mt-form.editando { border-color: var(--brand-2); }
+#mt-editando { flex: 1 0 100%; margin: 0; }
+#mt-editando small { color: var(--muted); }
 .cap-resumo { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
 .cap-num { padding: 10px 14px; }
 .cap-num small { display: block; color: var(--muted); font-size: 12px; }

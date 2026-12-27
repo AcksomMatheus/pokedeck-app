@@ -249,8 +249,9 @@ function filtroContas(sel) {
 async function carregarCapturas(mais) {
   const vez = ++pedido, pag = mais ? capPagina + 1 : 0;
   const q = new URLSearchParams({ conta: $('#c-conta').value, dias: $('#c-dias').value, tier: $('#c-tier').value, shiny: $('#c-shiny').checked ? '1' : '', pagina: pag });
-  const d = await pegar(`/api/capturas?${q}`);
+  const [d, sorte] = await Promise.all([pegar(`/api/capturas?${q}`), mais ? null : pegar(`/api/sorte?${q}`)]);
   if (vez !== pedido) return;
+  if (sorte) Sorte.desenhar($('#c-sorte'), sorte);
   capPagina = d.pagina; lidas = mais ? lidas.concat(d.linhas) : d.linhas;
   const niveis = ['S', 'A', 'B', 'C', 'D'].filter((t) => d.tiers[t]);
   $('#c-resumo').innerHTML = d.total ? `<div class="c-total">${figura('poke_ball')}<div class="cresce"><b>${plural(d.total, 'captura', 'capturas')}</b><small>de ${plural(d.especies, 'espécie', 'espécies')}</small></div><span class="shiny">✦ ${n0(d.shinys)}</span></div><div class="c-tiers">${niveis.map((t) => `<span class="${t}" style="flex-grow:${d.tiers[t]}"></span>`).join('')}</div><p>${niveis.map((t) => `<span><span class="tier ${t}">${t}</span> ${n0(d.tiers[t])}</span>`).join('')}</p>` : '';

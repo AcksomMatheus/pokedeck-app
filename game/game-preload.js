@@ -900,7 +900,11 @@ const { ipcRenderer, webFrame } = require('electron');
     const TIERS = ['C', 'B', 'A', 'S']; // o D é o comum e nunca avisa
     let tierFn = null, ligado = false;
     const lidos = new Set(); // arquivos do jogo já olhados: não precisa ler de novo na próxima volta
+    // Pro 🍀 Medidor de Sorte: cada selvagem vencido chega como "poke-event" com kind "kill". Vai pro app de 5 em 5 s.
+    let vencidos = 0;
+    setInterval(() => { if (!vencidos) return; const n = vencidos; vencidos = 0; document.dispatchEvent(new CustomEvent('pokedeck:vencidos', { detail: String(n) })); }, 5000);
     const pego = (ev) => {
+      if (ev.kind === 'kill') { vencidos++; return; }
       if (ev.kind !== 'throw' || ev.caught !== true) return;
       let tier = null;
       try { if (ev.iv && tierFn) tier = tierFn(ev); } catch {}
@@ -1014,6 +1018,7 @@ const { ipcRenderer, webFrame } = require('electron');
     };
     document.addEventListener('pokedeck:tierVisto', mandar('game:tierVisto'));
     document.addEventListener('pokedeck:tierPego', mandar('game:tierPego'));
+    document.addEventListener('pokedeck:vencidos', (e) => ipcRenderer.send('game:vencidos', { n: Number(e.detail), local: localAtual() }));
     document.addEventListener('pokedeck:captura', (e) => {
       let d; try { d = JSON.parse(e.detail); } catch { return; }
       ipcRenderer.send('game:captura', { sp: String(d.sp || '').slice(0, 40), tier: d.tier, nivel: d.nivel, shiny: d.shiny === true, iv: Array.isArray(d.iv) ? d.iv.slice(0, 6) : null, bola: d.bola, chance: d.chance, tb: d.tb, local: localAtual() });

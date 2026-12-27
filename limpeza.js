@@ -3,7 +3,7 @@
 const NOME_PADRAO = /^Conta \d+$/; // nome que a conta tem antes de o PokeDeck ler o nick
 
 // diario(): { dias, totais, marca, bomDia }; recordes(): o objeto dos recordes. Os dois são mudados aqui e gravados pelo salvar().
-function criarLimpeza({ contas, diario, recordes, capturas, album, salvar }) {
+function criarLimpeza({ contas, diario, recordes, capturas, album, sorte, salvar }) {
   const viva = (id) => contas().find((a) => a.id === id);
 
   // Uma linha por conta que saiu: { chave, nome, dias, ms, xp, recordes, capturas, album, junto }.
@@ -50,6 +50,7 @@ function criarLimpeza({ contas, diario, recordes, capturas, album, salvar }) {
         if (d.bomDia && Array.isArray(d.bomDia.contas)) d.bomDia.contas = d.bomDia.contas.filter((c) => c.id !== id);
       }
       if ((await capturas.apagar({ saiu: x.nome })) === null) ok = false;
+      sorte.apagarDe(x.nome);
       if (comAlbum) album.apagarDe(x.nome);
     }
     if (quais.length) salvar();

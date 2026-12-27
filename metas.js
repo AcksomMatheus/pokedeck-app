@@ -27,13 +27,27 @@ function criarMetas({ readJson, writeJson, notify, account, contas, leituras, av
   const salvar = (ja = false) => { if (sujo || ja) { writeJson('metas.json', { metas, curva }); sujo = false; } };
   const noEscopo = (m, id) => !m.conta || m.conta === id;
 
-  // Virou o dia ou a semana: a meta recomeça do zero.
+  // Virou o dia ou a semana: a meta recomeça do zero. `ult` guarda quanto ela fez em cada período seguido em que foi
+  // batida; um período sem bater (ou com o PokeDeck fechado o tempo todo) zera a sequência.
   function virar(m) {
     if (m.periodo === 'sempre') return;
     const ini = inicioDo(m.periodo);
     if (m.inicio === ini) return;
+    m.ult = m.cumprida && fimDo(m.periodo, m.inicio) === ini ? [...(m.ult || []), m.feito].slice(-30) : [];
     Object.assign(m, { inicio: ini, feito: 0, ms: 0, cumprida: null });
     sujo = true;
+  }
+  // Meta que se ajusta: batida 3 dias (ou 2 semanas) seguidos, sugere um número maior. Ele sai do meio-termo do que foi
+  // feito nesses períodos, entre 20% a mais e o dobro, arredondado. Só muda se a pessoa aceitar.
+  function sugestao(m) {
+    if (m.periodo !== 'dia' && m.periodo !== 'semana') return null;
+    const feitos = [...(m.ult || []), ...(m.cumprida ? [m.feito] : [])], seguidas = feitos.length;
+    if (seguidas < (m.periodo === 'dia' ? 3 : 2)) return null;
+    const ord = feitos.slice(-7).sort((a, b) => a - b), meio = ord[Math.floor((ord.length - 1) / 2)];
+    const n = Math.min(m.alvo * 2, Math.max(m.alvo * 1.2, meio)), casa = 10 ** Math.floor(Math.log10(n)), passo = Math.max(1, n < casa * 2 ? casa / 10 : casa / 2);
+    let alvo = Math.round(n / passo) * passo;
+    if (alvo <= m.alvo) alvo = (Math.floor(m.alvo / passo) + 1) * passo;
+    return alvo <= 1e12 ? { alvo, seguidas } : null;
   }
   function descrever(m) {
     if (m.tipo === 'nivel') return `Chegar no nível ${m.alvo}`;
@@ -47,9 +61,9 @@ function criarMetas({ readJson, writeJson, notify, account, contas, leituras, av
     if (m.cumprida || m.feito < (m.limite || m.alvo)) return;
     m.cumprida = Date.now(); m.vezes = (m.vezes || 0) + 1; sujo = true;
     salvar();
-    const a = account(m.conta);
+    const a = account(m.conta), s = sugestao(m);
     if (avisar() && m.tipo === 'bestiario') avisarBest('🏁 Meta do Bestiário cumprida!', `${a ? a.name : ''}: ${nomeDaEspecie(m.sp)}, nível ${m.alvo} pronto. Resgate por ${m.preco.toLocaleString('pt-BR')} PokeGold.`, `best-${m.conta}`);
-    else if (avisar()) notify('🏁 Meta cumprida!', `${a ? a.name : 'Todas as contas'}: ${descrever(m)}.`);
+    else if (avisar()) notify('🏁 Meta cumprida!', `${a ? a.name : 'Todas as contas'}: ${descrever(m)}.${s ? ` Já são ${s.seguidas} ${m.periodo === 'dia' ? 'dias seguidos' : 'semanas seguidas'}: que tal subir para ${s.alvo.toLocaleString('pt-BR')}?` : ''}`);
     mudou();
   }
   function somar(m, n) { virar(m); m.feito += n; sujo = true; conferir(m); }
@@ -134,11 +148,23 @@ function criarMetas({ readJson, writeJson, notify, account, contas, leituras, av
       virar(m);
       const p = previsao(m), fim = m.periodo === 'sempre' ? null : fimDo(m.periodo);
       const pct = m.tipo === 'nivel' ? (m.base == null || m.feito == null ? 0 : (m.feito - m.base) / Math.max(0.01, m.alvo - m.base)) : m.tipo === 'bestiario' ? m.feito / Math.max(1, m.limite) : m.feito / m.alvo;
-      return { id: m.id, conta: m.conta, tipo: m.tipo, periodo: m.periodo, alvo: m.alvo, feito: m.feito, base: m.base ?? null, sp: m.sp || '', limite: m.limite || null, preco: m.preco ?? null, descricao: descrever(m), pct: m.cumprida ? 1 : Math.min(1, Math.max(0, pct)), cumprida: m.cumprida || null, vezes: m.vezes || 0, criada: m.criada, faltaMs: p ? Math.round(p.ms) : null, estimado: !!(p && p.estimado), fim, naoFecha: !!(p && fim && Date.now() + p.ms > fim) };
+      return { id: m.id, conta: m.conta, tipo: m.tipo, periodo: m.periodo, alvo: m.alvo, feito: m.feito, base: m.base ?? null, sp: m.sp || '', tier: m.tier || '', shiny: !!m.shiny, limite: m.limite || null, preco: m.preco ?? null, descricao: descrever(m), pct: m.cumprida ? 1 : Math.min(1, Math.max(0, pct)), cumprida: m.cumprida || null, vezes: m.vezes || 0, sugestao: sugestao(m), criada: m.criada, faltaMs: p ? Math.round(p.ms) : null, estimado: !!(p && p.estimado), fim, naoFecha: !!(p && fim && Date.now() + p.ms > fim) };
     });
   }
 
-  // ---------- Criar e apagar ----------
+  // ---------- Criar, editar e apagar ----------
+  const FALTA_ALVO = { nivel: 'Escreva o nível que você quer alcançar.', bestiario: 'Escreva o nível do Bestiário que você quer alcançar.', xp: 'Escreva quanto XP você quer ganhar.', captura: 'Escreva quantas capturas você quer fazer.' };
+  // Metas de XP e de captura: o número, o prazo e o que entra na conta.
+  const oQueConta = (tipo, d) => ({
+    alvo: inteiro(d.alvo, 1e12), periodo: ['dia', 'semana'].includes(d.periodo) ? d.periodo : 'sempre',
+    ...(tipo === 'captura' ? { tier: TIERS.includes(d.tier) && d.tier !== 'D' ? d.tier : '', shiny: d.shiny === true, sp: String(d.sp || '').slice(0, 40) } : {}),
+  });
+  // "Por dia" e "por semana" já contam o que as contas fizeram desde o começo do período.
+  async function doZero(m) {
+    if (m.periodo === 'sempre') return { feito: 0, ms: 0 };
+    const c = { ...m, inicio: inicioDo(m.periodo) };
+    return { feito: 0, ms: 0, inicio: c.inicio, ...(await inicial(c, (x) => serve(c, x))) };
+  }
   async function criar(d = {}) {
     // "Próximo nível" troca a meta cumprida pela seguinte, da mesma espécie.
     const velha = d.depois ? metas.find((m) => m.id === d.depois && m.tipo === 'bestiario' && m.cumprida) : null;
@@ -151,7 +177,7 @@ function criarMetas({ readJson, writeJson, notify, account, contas, leituras, av
     if (tipo === 'nivel') {
       if (!conta) return { ok: false, erro: 'Escolha a conta da meta.' };
       m.alvo = inteiro(d.alvo, 5000);
-      if (!m.alvo) return { ok: false, erro: 'Escreva o nível que você quer alcançar.' };
+      if (!m.alvo) return { ok: false, erro: FALTA_ALVO.nivel };
       const nivel = nivelDe(leituras.get(conta));
       if (nivel !== null && nivel >= m.alvo) return { ok: false, erro: `Essa conta já está no nível ${Math.floor(nivel)}.` };
       Object.assign(m, { periodo: 'sempre', base: nivel, feito: nivel });
@@ -165,19 +191,61 @@ function criarMetas({ readJson, writeJson, notify, account, contas, leituras, av
       Object.assign(m, { periodo: 'sempre', alvo: r.nivel, limite: r.limite, preco: r.preco, base: r.n, feito: r.n, ms: 0 });
       if (velha) apagar(velha.id);
     } else {
-      m.alvo = inteiro(d.alvo, 1e12);
-      if (!m.alvo) return { ok: false, erro: tipo === 'xp' ? 'Escreva quanto XP você quer ganhar.' : 'Escreva quantas capturas você quer fazer.' };
-      m.periodo = ['dia', 'semana'].includes(d.periodo) ? d.periodo : 'sempre';
-      if (tipo === 'captura') { m.tier = TIERS.includes(d.tier) && d.tier !== 'D' ? d.tier : ''; m.shiny = d.shiny === true; m.sp = String(d.sp || '').slice(0, 40); }
-      Object.assign(m, { feito: 0, ms: 0 });
-      // "Por dia" e "por semana" já contam o que as contas fizeram desde o começo do período.
-      if (m.periodo !== 'sempre') { m.inicio = inicioDo(m.periodo); Object.assign(m, await inicial(m, (x) => serve(m, x))); }
+      Object.assign(m, oQueConta(tipo, d));
+      if (!m.alvo) return { ok: false, erro: FALTA_ALVO[tipo] };
+      Object.assign(m, await doZero(m));
     }
     metas.push(m); salvar(true); conferir(m);
     return { ok: true };
   }
+  // Muda uma meta sem perder o que ela já contou. Só recomeça a contagem quando muda o que ela conta: a conta, o prazo,
+  // o tier, o shiny ou a espécie. O tipo não muda, e nas de nível (treinador e Bestiário) só o nível muda.
+  async function editar(id, d = {}) {
+    const m = metas.find((x) => x.id === id), sumiu = { ok: false, erro: 'Essa meta não está mais na lista.' };
+    if (!m) return sumiu;
+    virar(m);
+    let novo, recomecou = false;
+    if (m.tipo === 'nivel' || m.tipo === 'bestiario') {
+      novo = { alvo: inteiro(d.alvo, m.tipo === 'nivel' ? 5000 : 100) };
+      if (!novo.alvo) return { ok: false, erro: FALTA_ALVO[m.tipo] };
+      if (novo.alvo === m.alvo) return { ok: true, recomecou };
+      if (m.tipo === 'nivel') {
+        const nivel = nivelDe(leituras.get(m.conta)) ?? m.feito;
+        if (nivel != null && nivel >= novo.alvo) return { ok: false, erro: `Essa conta já está no nível ${Math.floor(nivel)}.` };
+      } else {
+        if (metas.some((x) => x !== m && x.tipo === 'bestiario' && x.conta === m.conta && x.sp === m.sp && x.alvo === novo.alvo)) return { ok: false, erro: 'Essa meta já existe.' };
+        const r = await bestiario(m.conta, m.sp, novo.alvo);
+        if (!r.ok) return r;
+        if (r.n >= r.limite) return { ok: false, erro: `O nível ${r.nivel} de ${nomeDaEspecie(m.sp)} já está pronto. Escolha um nível maior.` };
+        // Depois de cumprida ela parou de medir o ritmo: a previsão recomeça daqui.
+        Object.assign(novo, { alvo: r.nivel, limite: r.limite, preco: r.preco, feito: r.n }, m.cumprida ? { base: r.n, ms: 0 } : {});
+      }
+    } else {
+      const conta = d.conta ? String(d.conta) : '';
+      if (conta && !account(conta)) return { ok: false, erro: 'Escolha a conta da meta.' };
+      novo = { conta, ...oQueConta(m.tipo, d) };
+      if (!novo.alvo) return { ok: false, erro: FALTA_ALVO[m.tipo] };
+      recomecou = ['conta', 'periodo', 'tier', 'shiny', 'sp'].some((k) => (novo[k] || '') !== (m[k] || ''));
+      if (recomecou) Object.assign(novo, await doZero({ ...m, ...novo }), { vezes: 0, cumprida: null });
+    }
+    if (!metas.includes(m)) return sumiu; // apagada enquanto o jogo ou o histórico respondia
+    if (recomecou || novo.alvo !== m.alvo) m.ult = []; // número novo, sequência nova
+    Object.assign(m, novo);
+    // Alvo maior que o já feito: a meta volta a andar, e a vez que ela tinha cumprido neste período não conta em dobro.
+    if (m.cumprida && m.feito < (m.limite || m.alvo)) { m.cumprida = null; m.vezes = Math.max(0, (m.vezes || 0) - 1); }
+    salvar(true); conferir(m);
+    return { ok: true, recomecou };
+  }
+  // Resposta à sugestão: com o número, sobe a meta; sem ele ("Agora não"), só volta a sugerir depois de outra sequência.
+  async function ajustar(id, alvo) {
+    const m = metas.find((x) => x.id === id);
+    if (!m) return { ok: false, erro: 'Essa meta não está mais na lista.' };
+    if (alvo) return editar(id, { ...m, alvo });
+    m.ult = []; salvar(true);
+    return { ok: true };
+  }
   function apagar(id) { const i = metas.findIndex((m) => m.id === id); if (i >= 0) { metas.splice(i, 1); salvar(true); } }
   function contaSaiu(id) { for (const m of metas.filter((x) => x.conta === id)) apagar(m.id); }
-  return { xp, tempo, captura, leitura, bestiario: doBestiario, snapshot, criar, apagar, contaSaiu, salvar };
+  return { xp, tempo, captura, leitura, bestiario: doBestiario, snapshot, criar, editar, ajustar, apagar, contaSaiu, salvar };
 }
 module.exports = { criarMetas };

@@ -31,6 +31,8 @@ const ESTATICOS = {
   '/extras.css': ['extras.css', 'text/css; charset=utf-8'],
   '/bestiario.js': ['bestiario.js', 'text/javascript; charset=utf-8'],
   '/bestiario.css': ['bestiario.css', 'text/css; charset=utf-8'],
+  '/sorte.js': ['sorte.js', 'text/javascript; charset=utf-8'],
+  '/sorte.css': ['sorte.css', 'text/css; charset=utf-8'],
   '/venda.js': ['venda.js', 'text/javascript; charset=utf-8'],
   '/venda.css': ['venda.css', 'text/css; charset=utf-8'],
   '/regras.js': ['regras.js', 'text/javascript; charset=utf-8'],
@@ -344,6 +346,7 @@ function criarCelular(d) {
     if (rota === '/api/capturas') {
       return responder(res, 200, await d.capturas({ conta, dias: Math.max(0, Math.min(365, Number(p.get('dias')) | 0)), tier: String(p.get('tier') || '').slice(0, 1), shiny: p.get('shiny') === '1', busca: String(p.get('busca') || '').slice(0, 40), pagina: Number(p.get('pagina')) | 0 }));
     }
+    if (rota === '/api/sorte') return responder(res, 200, d.sorte({ conta, dias: Math.max(0, Math.min(365, Number(p.get('dias')) | 0)) }));
     if (rota === '/api/ficha') { const f = await d.ficha({ t: p.get('t'), c: conta, sp: p.get('sp') }); return responder(res, f ? 200 : 404, f || { erro: 'Essa captura não está mais na lista.' }); }
     if (rota === '/api/capturas/quantas') return responder(res, 200, await d.quantas(conta));
     if (rota === '/api/avisos') return responder(res, 200, { chave: lerAvisos().chaves.publicKey });

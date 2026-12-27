@@ -96,6 +96,9 @@
 .tri-top .grow { flex: 1; min-width: 0; }
 .tri-top small { display: block; color: var(--muted); }
 .tri-top b { font-size: 15px; }
+.tri-sobe { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; }
+.tri-sobe span { flex: 1 0 100%; }
+.tri.editando { border-color: var(--brand-2); }
 .tri-pct { font-size: 24px; line-height: 1.1; font-weight: 800; color: var(--brand-2); font-variant-numeric: tabular-nums; }
 .tri-pista { position: relative; height: 66px; margin: 4px 26px 0 14px; }
 .tri-chao { position: absolute; left: -14px; right: -14px; bottom: 10px; height: 14px; overflow: hidden; border-radius: 7px; background: var(--s4); }

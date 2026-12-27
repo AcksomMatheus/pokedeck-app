@@ -20,6 +20,7 @@
 <link rel="stylesheet" href="/extras.css">
 <link rel="stylesheet" href="/bestiario.css">
 <link rel="stylesheet" href="/venda.css">
+<link rel="stylesheet" href="/sorte.css">
 <link rel="stylesheet" href="/regras.css">
 </head>
 <body>
@@ -45,6 +46,7 @@
         <select id="c-tier" aria-label="Tier"><option value="">Todos os tiers</option><option value="C">C ou melhor</option><option value="B">B ou melhor</option><option value="A">A ou melhor</option><option value="S">Só S</option></select>
         <label class="marca"><input type="checkbox" id="c-shiny"><span>✦ Shiny</span></label>
       </div>
+      <div id="c-sorte" class="so"></div>
       <div id="c-resumo"></div><button class="btn fraco" id="c-zerar">Zerar a lista</button><div id="c-lista"></div>
       <button class="btn fraco" id="c-mais" hidden>Mostrar mais</button>
     </section>
@@ -112,6 +114,7 @@
 </dialog>
 <dialog id="skin" tabindex="-1" aria-label="Skin em uso"></dialog>
 <script src="/ficha.js"></script>
+<script src="/sorte.js"></script>
 <script src="/cacada.js"></script>
 <script src="/app.js"></script>
 <script src="/time.js"></script>

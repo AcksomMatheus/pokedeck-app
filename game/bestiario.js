@@ -19,6 +19,13 @@ module.exports = async function bestiario(pedido) {
       soma: (s) => /return\{tier:[\w$]+,tonto:[\w$]+,ranks:[\w$]+\}/.test(s),
       preco: (s) => /^function [\w$]+\(([\w$]+),([\w$]+)\)\{return [\w$]+\(\2,\(\1\?\.c\?\.\[\2\]\?\?0\)\+1\)\}$/.test(s),
     };
+    // Pro 🍀 Medidor de Sorte: o "1 em N" do shiny é o único número do jogo feito com Math.round(1/chance).
+    function lerShiny(txt, mod) {
+      const l = [...new Set([...txt.matchAll(/[,;\s]([\w$]+)=Math\.round\(1\/[\w$]+\)/g)].map((m) => m[1]))];
+      if (l.length !== 1) return;
+      const fora = [...txt.matchAll(/([\w$]+) as ([\w$]+)/g)].filter((m) => m[1] === l[0]).map((m) => mod[m[2]]).filter((n) => Number.isInteger(n) && n >= 100);
+      if (new Set(fora).size === 1) f.umShiny = fora[0];
+    }
     const guarda = (k, v) => { if (f[k] === undefined || f[k] === v) f[k] = v; else f[k] = null; };
     function olhar(mod) {
       for (const v of new Set(Object.values(mod))) {
@@ -26,6 +33,7 @@ module.exports = async function bestiario(pedido) {
         else if (v instanceof Map && v.get('bulbasaur') && Array.isArray(v.get('bulbasaur').types)) f.especies = v;
         // As espécies do Bestiário são a menor lista completa de espécies que o jogo usa (hoje, as 151 primeiras).
         else if (Array.isArray(v) && v.length > 100 && v.every((x) => x && typeof x.id === 'string' && x.dex > 0 && Array.isArray(x.types)) && !(f.lista && f.lista.length <= v.length)) f.lista = v;
+        else if (Array.isArray(v) && v.length > 3 && v.every((x) => x && typeof x.tier === 'string' && Number.isFinite(x.lo) && Number.isFinite(x.hi) && Number.isFinite(x.premiumDays))) f.fundadores = v;
         if (typeof v !== 'function') continue;
         const s = String(v);
         if (s.length > 700) continue;
@@ -39,7 +47,7 @@ module.exports = async function bestiario(pedido) {
         let txt = ''; try { txt = await (await fetch(u, { cache: 'force-cache' })).text(); } catch { continue; }
         lidos.add(u);
         if (!/pokeAction\(|name:"Bulbasaur"|prontos:|\.dex<=/.test(txt)) continue;
-        try { olhar(await import(u)); } catch {}
+        try { const mod = await import(u); olhar(mod); if (txt.includes('name:"Bulbasaur"')) lerShiny(txt, mod); } catch {}
       }
       if (cls && !jogo) {
         const original = cls.prototype.dispatch;
@@ -72,10 +80,23 @@ module.exports = async function bestiario(pedido) {
     }
     const agoraAqui = () => tenta(() => { if (!jogo.inHunt()) return null; const id = jogo.instance().scenarioId; return String(jogo.huntCatalog().find((x) => x.id === id).name); });
     const linha = (be, sp) => { const x = ficha(be, sp), n = x.rank + x.prontos; return { sp, n: x.n, rank: x.rank, prontos: x.prontos, falta: Math.max(0, (marco(sp, n + 1) || 0) - x.n), no: x.no, tam: x.tam, preco: preco(sp, x.rank + 1), prox: x.prox }; };
+    // O que muda a chance de um raro nesta conta agora. O bônus do Bestiário é de cada espécie: vale a média da caçada.
+    const DO_FUNDADOR = { ex: 0.05, legend: 0.05, gold: 0.04, silver: 0.03, bronze: 0.02 };
+    function sorte(s) {
+      const h = tenta(() => (jogo.inHunt() ? jogo.huntCatalog().find((x) => x.id === jogo.instance().scenarioId) : null));
+      const onde = document.querySelector('.pm-now .pm-now-line > span'), num = tenta(() => jogo.myPlayer().founder);
+      const nomes = h && Array.isArray(h.monsters) && f.especies ? new Map([...f.especies].map(([sp, e]) => [e.name, sp])) : null;
+      const sps = nomes ? [...new Set(h.monsters.map((m) => nomes.get(m.name)).filter(Boolean))] : [];
+      return {
+        cacada: h ? { id: String(h.id), nivel: h.level || 0 } : null, local: onde ? onde.textContent.trim() : '', umShiny: f.umShiny || null, premium: (s.premiumUntil || 0) > Date.now(),
+        fundador: num && f.fundadores ? DO_FUNDADOR[(f.fundadores.find((x) => num >= x.lo && num <= x.hi) || {}).tier] || 0 : 0,
+        bestiario: sps.length ? sps.reduce((t, sp) => t + (tenta(() => f.ficha(s.be, sp).tier) || 0), 0) / sps.length : 0,
+      };
+    }
     // Curto, lido de minuto em minuto: só o que já tem captura.
     function resumo(s) {
       const l = especies().map((sp) => linha(s.be, sp)).filter((x) => x.n > 0);
-      return { ok: true, nick: String(tenta(() => jogo.myPlayer().name) || ''), ouro: ouro(), lista: l };
+      return { ok: true, nick: String(tenta(() => jogo.myPlayer().name) || ''), ouro: ouro(), lista: l, sorte: tenta(() => sorte(s)) };
     }
     function tudo(s) {
       const ids = especies(), t = f.soma(s.be, ids), onde = locais(), pegos = new Set(s.caught || []);

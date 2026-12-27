@@ -161,7 +161,7 @@ function inAndarilho(m) {
   const c = inDados.contas.find((x) => x.id === (m.conta || state.principal)) || (m.conta ? null : inDados.contas[0]);
   return m.sp || (c && c.poke && c.poke.sp) || '';
 }
-function desenharTrilhas(box, lista, { apagar, vazio }) {
+function desenharTrilhas(box, lista, { apagar, editar, vazio }) {
   for (const el of [...box.children]) if (!lista.some((m) => m.id === el.dataset.id)) el.remove();
   if (!lista.length) { box.innerHTML = vazio; return; }
   lista.forEach((m, i) => {
@@ -170,11 +170,12 @@ function desenharTrilhas(box, lista, { apagar, vazio }) {
     if (nova) {
       el = document.createElement('article');
       el.className = 'card tri'; el.dataset.id = m.id;
-      el.innerHTML = `<div class="tri-top"><div class="grow"><small></small><b></b></div><span class="tri-pct"><span>0</span>%</span>${apagar ? '<button class="icon-btn" title="Apagar esta meta">✕</button>' : ''}</div>
+      el.innerHTML = `<div class="tri-top"><div class="grow"><small></small><b></b></div><span class="tri-pct"><span>0</span>%</span>${editar ? '<button class="icon-btn tri-editar" title="Editar esta meta" aria-label="Editar esta meta">✎</button>' : ''}${apagar ? '<button class="icon-btn tri-apagar" title="Apagar esta meta" aria-label="Apagar esta meta">✕</button>' : ''}</div>
         <div class="tri-pista"><div class="tri-chao"><i class="tri-feito"></i></div><i class="tri-marco" style="left:25%"></i><i class="tri-marco" style="left:50%"></i><i class="tri-marco" style="left:75%"></i><span class="tri-fim"><i></i><span class="ball"></span></span><span class="tri-quem"></span></div>
         <div class="tri-pe"><b></b><span></span></div><div class="tri-mais"></div>`;
+      if (editar) el.querySelector('.tri-editar').addEventListener('click', () => editar(m.id));
       if (apagar) {
-        const b = el.querySelector('.icon-btn');
+        const b = el.querySelector('.tri-apagar');
         b.addEventListener('click', () => {
           if (b.dataset.conf) return apagar(m.id);
           b.dataset.conf = '1'; b.textContent = '?'; b.title = 'Clique de novo para apagar';
@@ -189,7 +190,7 @@ function desenharTrilhas(box, lista, { apagar, vazio }) {
     inPor(el.querySelector('.tri-quem'), sp ? inMini(sp) : '<span class="ball"></span>');
     inPor(el.querySelector('.tri-pe b'), metaNumeros(m));
     inPor(el.querySelector('.tri-pe span'), `${metaPrevisao(m)}${m.periodo !== 'sempre' && m.vezes ? ` · já cumprida ${nf(m.vezes)}×` : ''}`);
-    inPor(el.querySelector('.tri-mais'), m.tipo === 'bestiario' && m.cumprida ? `<button class="btn sm tri-prox" data-depois="${esc(m.id)}">⚑ Meta do próximo nível</button>` : '');
+    inPor(el.querySelector('.tri-mais'), m.tipo === 'bestiario' && m.cumprida ? `<button class="btn sm tri-prox" data-depois="${esc(m.id)}">⚑ Meta do próximo nível</button>` : metaSugestao(m));
     inClasse(el, 'ok', m.cumprida); inClasse(el, 'quase', !m.cumprida && pct >= 90);
     const andar = () => { el.style.setProperty('--p', m.pct.toFixed(4)); inContar(el.querySelector('.tri-pct span'), pct); };
     if (nova) { el.style.setProperty('--p', '0'); el.getBoundingClientRect(); }
@@ -202,7 +203,7 @@ function inMetas() {
   desenharTrilhas($('#home-metas'), lista, { vazio: `<div class="card in-semmeta"><span class="ball"></span><div class="grow"><b>Nenhuma meta na trilha</b><small>Escolha um nível, um tanto de XP ou um pokémon pra capturar, e ele aparece aqui andando até a chegada.</small></div><button class="btn" data-ir="metas">Criar meta</button></div>` });
   const feitas = todas.filter((m) => m.cumprida).length;
   inPor($('#home-metas-sub'), todas.length ? `${feitas ? `${feitas} de ${todas.length} cumprida${feitas > 1 ? 's' : ''}` : `${todas.length} em andamento`}` : '');
-  inPor($('#home-metas-ver'), todas.length ? (todas.length > 6 ? `Ver as ${todas.length}` : 'Criar ou apagar') : '');
+  inPor($('#home-metas-ver'), todas.length ? (todas.length > 6 ? `Ver as ${todas.length}` : 'Criar ou editar') : '');
 }
 // Depois de desenhar em todo lugar, guarda quem já estava cumprida.
 function inAnotar() { for (const m of state.metas || []) inFeitas.set(m.id, !!m.cumprida); }

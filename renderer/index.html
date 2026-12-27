@@ -6,6 +6,7 @@
   <title>PokeDeck</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="../celular/ficha.css">
+  <link rel="stylesheet" href="../celular/sorte.css">
   <link rel="stylesheet" href="inicio.css">
   <link rel="stylesheet" href="bestiario.css">
 </head>
@@ -88,6 +89,7 @@
         <select id="cap-dias" title="Período"><option value="1">Hoje</option><option value="7" selected>Últimos 7 dias</option><option value="30">Últimos 30 dias</option><option value="0">Desde o começo</option></select>
         <label class="ex-dev"><span>✦ Só shiny</span><span class="switch"><input type="checkbox" id="cap-shiny"><span></span></span></label>
       </div>
+      <div id="cap-sorte" class="so"></div>
       <div id="cap-resumo" class="cap-resumo"></div>
       <div class="card"><table class="tbl" id="cap-tbl"></table></div>
       <div class="row cap-pag" id="cap-pag" hidden><button class="btn ghost sm" id="cap-ant">‹ Anterior</button><span class="dim" id="cap-pag-txt"></span><button class="btn ghost sm" id="cap-prox">Próxima ›</button></div>
@@ -96,14 +98,15 @@
     <section class="page" id="page-metas">
       <header class="page-head"><div><h1>Metas</h1><p class="sub">Escolha onde quer chegar e acompanhe o progresso e a previsão no ritmo de agora.</p></div></header>
       <form class="card row" id="mt-form">
+        <p id="mt-editando" hidden></p>
         <select id="mt-conta" title="Conta"></select>
-        <select id="mt-tipo" title="Tipo de meta"><option value="nivel">Chegar no nível</option><option value="xp">Ganhar XP</option><option value="captura">Capturar pokémon</option></select>
+        <select id="mt-tipo" title="Tipo de meta"><option value="nivel">Chegar no nível</option><option value="xp">Ganhar XP</option><option value="captura">Capturar pokémon</option><option value="bestiario" hidden disabled>Nível do Bestiário</option></select>
         <input id="mt-alvo" type="text" maxlength="20" autocomplete="off">
         <input id="mt-sp" type="text" list="mt-especies" placeholder="Qualquer pokémon" autocomplete="off" data-so="captura"><datalist id="mt-especies"></datalist>
         <select id="mt-tier" title="Tier" data-so="captura"><option value="">Qualquer tier</option><option value="S">Só Tier S</option><option value="A">Tier A ou melhor</option><option value="B">Tier B ou melhor</option><option value="C">Tier C ou melhor</option></select>
         <label class="ex-dev" data-so="captura"><span>✦ Só shiny</span><span class="switch"><input type="checkbox" id="mt-shiny"><span></span></span></label>
         <select id="mt-periodo" title="Prazo" data-so="xp captura"><option value="sempre">Até conseguir</option><option value="dia">Por dia</option><option value="semana">Por semana</option></select>
-        <button class="btn">Criar meta</button>
+        <span class="row"><button class="btn" id="mt-ok">Criar meta</button><button type="button" class="btn ghost" id="mt-cancelar" hidden>Cancelar</button></span>
       </form>
       <div id="metas" class="trilhas"></div>
       <div id="bestiario">
@@ -219,6 +222,8 @@
         <p>Depois de 1 hora caçando num local com o mesmo pokémon em campo, o PokeDeck guarda a média de XP/h dessa hora (o XP que entrou de verdade). Fica só o pokémon com a maior média em cada local. O recorde aparece nos cartões da lista de caçadas, no painel da sessão e na aba Recordes. Cada conta tem os seus recordes. Os de antes da 0.56 do jogo (26/12/2026), que mudou o XP das caçadas, ficam marcados e não entram na comparação: a primeira hora medida depois entra no lugar.</p>
         <h3>Capturas</h3>
         <p>A aba <b>Capturas</b> guarda cada pokémon que as suas contas capturam: nível, IV, tier, shiny, local, conta e hora. Dá pra buscar pelo nome, filtrar e ordenar clicando no título da coluna. O IV é a soma dos seis atributos (o máximo é 186); passe o mouse em cima pra ver cada um. Só entram as capturas feitas com o PokeDeck aberto. O botão <b>🗑 Zerar a lista</b> apaga as capturas de uma conta ou de todas, e dá pra manter shiny, Tier S e Tier A. Recordes, metas, álbum, diário e Wrapped não mudam.</p>
+        <h3>🍀 Medidor de Sorte</h3>
+        <p>Fica no alto da aba <b>Capturas</b> e segue a conta e o período escolhidos ali. Ele compara os shinys, Tier S e Tier A que apareceram com o esperado para o tanto de selvagens que a conta venceu, pelas chances que o jogo divulga. Vale o que apareceu, porque capturar depende da bola. Começa a contar nesta versão do PokeDeck, e zerar a lista de capturas não mexe nele.</p>
         <h3>Contas excluídas</h3>
         <p>Quando você remove uma conta, o histórico dela continua guardado e ela segue no Diário e no Wrapped. Pra apagar, marque a caixinha na hora de remover ou use <b>Ajustes › Contas excluídas</b>. Só aparecem ali contas que não estão mais no app.</p>
         <h3>Início e tipo do dia</h3>
@@ -226,7 +231,7 @@
         <p>O <b>tipo do dia</b> é um bônus do próprio jogo: os seus pokémon daquele tipo ganham mais XP por abate. O XP do treinador, o dano e a chance de captura não mudam. Ele troca todo dia à meia-noite de Brasília. O PokeDeck lê da tela do jogo, então aparece depois que uma conta entra.</p>
         <h3>Metas</h3>
         <p>Embaixo das metas fica o <b>Bestiário</b> de cada conta: o bônus total, os níveis prontos, o que falta pouco e em quais caçadas cada espécie aparece. O botão <b>⚑ Virar meta</b> cria a meta do próximo nível daquela espécie, contada pelo total de capturas do jogo. Quando um nível fica pronto, o PokeDeck avisa. Ele não resgata sozinho: resgate no jogo ou pelo celular, com PokeGold, e só aí o bônus passa a valer.</p>
-        <p>Na aba <b>Metas</b> você cria metas de nível, de XP ou de capturas, pra uma conta ou pra todas, com prazo por dia, por semana ou até conseguir. A previsão usa o ritmo de agora e conta com a conta caçando sem parar. O jogo só mostra o XP do nível atual, então a previsão de vários níveis à frente é uma <b>estimativa</b>, que melhora conforme as contas sobem de nível. O PokeDeck avisa quando uma meta é cumprida.</p>
+        <p>Na aba <b>Metas</b> você cria metas de nível, de XP ou de capturas, pra uma conta ou pra todas, com prazo por dia, por semana ou até conseguir. A previsão usa o ritmo de agora e conta com a conta caçando sem parar. O jogo só mostra o XP do nível atual, então a previsão de vários níveis à frente é uma <b>estimativa</b>, que melhora conforme as contas sobem de nível. O PokeDeck avisa quando uma meta é cumprida. Ficou fácil ou difícil demais? O <b>✎</b> no cartão muda a meta: trocar só o número mantém o que ela já contou, e trocar a conta, o prazo ou o pokémon recomeça a contagem. Quem bate uma meta 3 dias ou 2 semanas seguidas recebe no cartão a sugestão de um número maior, tirado do que andou fazendo: um clique aceita, e <b>Agora não</b> deixa como está.</p>
         <h3>Atalhos e janela solta</h3>
         <p><b>Ctrl+1</b> a <b>Ctrl+4</b> trocam de conta, na ordem das abas, com o PokeDeck na frente. O botão <b>⧉</b> abre a conta numa janela separada, que dá pra pôr no segundo monitor. Ela não recarrega, e o PokeDeck lembra o lugar e o tamanho. Fechar essa janela traz a conta de volta. As extensões da conta continuam funcionando nela, mas os botões das extensões só aparecem na janela principal.</p>
         <h3>Tela dividida</h3>
@@ -279,6 +284,7 @@
   <script src="album.js"></script>
   <script src="extensoes.js"></script>
   <script src="../celular/ficha.js"></script>
+  <script src="../celular/sorte.js"></script>
   <script src="capturas.js"></script>
   <script src="metas.js"></script>
   <script src="evolucao.js"></script>
