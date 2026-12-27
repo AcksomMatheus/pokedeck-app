@@ -10,6 +10,9 @@
   <link rel="stylesheet" href="../celular/caca.css">
   <link rel="stylesheet" href="inicio.css">
   <link rel="stylesheet" href="bestiario.css">
+  <link rel="stylesheet" href="ajustes.css">
+  <link rel="stylesheet" href="ajuda.css">
+  <link rel="stylesheet" href="feedback.css">
 </head>
 <body>
   <nav id="rail">
@@ -27,6 +30,7 @@
     <button class="nav" data-page="extensoes" title="🧩 Extensões: extensões do Chrome, separadas em cada conta"><svg viewBox="0 0 24 24"><path d="M9 6a2 2 0 1 1 4 0v1h4a1 1 0 0 1 1 1v4h1a2 2 0 1 1 0 4h-1v4a1 1 0 0 1-1 1h-4v-1a2 2 0 1 0-4 0v1H5a1 1 0 0 1-1-1v-4h1a2 2 0 1 0 0-4H4V8a1 1 0 0 1 1-1h4z"/></svg><span>Extensões</span></button>
     <div class="rail-fill"></div>
     <button class="nav" id="nav-mini" title="Mini painel: uma janelinha por cima de tudo com o XP/h e o próximo nível das contas. Clique pra ligar ou desligar."><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="11.5" y="11.5" width="7" height="6" rx="1"/></svg><span>Mini</span></button>
+    <button class="nav" id="nav-feedback" data-page="feedback" title="Feedback: conte um problema ou uma ideia, com print"><svg viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M8 9.5h8M8 13h5"/></svg><span>Feedback</span></button>
     <button class="nav" data-page="ajuda" title="Ajuda"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.6v.6M12 17h.01"/></svg><span>Ajuda</span></button>
     <button class="nav" data-page="ajustes" title="Ajustes"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10l2.1 2.1M4.9 19.1l2.1-2.1m10-10l2.1-2.1"/></svg><span>Ajustes</span></button>
   </nav>
@@ -215,73 +219,36 @@
       </header>
       <div id="extensoes"></div>
     </section>
+    <section class="page" id="page-feedback">
+      <header class="page-head"><div><h1>Feedback</h1><p class="sub">Achou um problema ou teve uma ideia? Vai direto pra quem faz o PokeDeck.</p></div></header>
+      <form class="fb" id="fb-form"><fieldset id="fb-campos">
+        <div class="fb-tipos" id="fb-tipos"><button type="button" data-tipo="problema">Algo deu errado</button><button type="button" data-tipo="ideia">Tenho uma ideia</button><button type="button" data-tipo="outro">Outra coisa</button></div>
+        <textarea id="fb-texto" maxlength="4000" aria-label="Sua mensagem"></textarea>
+        <span class="fb-conta" id="fb-conta"></span>
+        <div class="fb-imagens">
+          <div id="fb-prints"></div>
+          <div class="fb-tela" id="fb-tela" hidden><img alt=""><button type="button"><b>+ Anexar esta tela</b><small>onde você estava agora</small></button></div>
+          <button type="button" class="fb-soltar" id="fb-soltar"><b>Colocar print</b>Ctrl+V, arraste ou clique pra escolher</button>
+          <input type="file" id="fb-arq" accept="image/*" multiple hidden>
+        </div>
+        <label class="fb-contato"><span>Seu nick ou Discord <small>(opcional, pra eu poder responder)</small></span><input type="text" id="fb-contato" maxlength="80" autocomplete="off"></label>
+        <div class="fb-fim"><button class="btn" id="fb-enviar">Enviar</button><small>Vão junto só a versão do PokeDeck e a do Windows. Confira se o print não mostra algo que você não quer mandar.</small></div>
+        <p class="fb-erro" id="fb-erro" role="alert" hidden></p>
+      </fieldset></form>
+      <div class="fb-pronto" id="fb-pronto" role="status" hidden><img src="https://pokehunt.com.br/assets/pokemon/battle/dragonite.gif" alt=""><div><h2>Chegou! Valeu pela ajuda.</h2><p>O Dragonite entregou a sua mensagem.</p><button class="btn ghost" id="fb-outro">Mandar outro</button></div></div>
+    </section>
     <section class="page" id="page-ajuda">
-      <header class="page-head"><div><h1>Ajuda</h1></div></header>
-      <div class="card prose">
-        <h3>Contas</h3>
-        <p>Cada conta tem o seu login separado, guardado só neste PC. Clique em <b>+ Conta</b> e entre no Pokehunt como faria no navegador. Todas as contas continuam caçando mesmo quando você está vendo outra ou com o app na bandeja.</p>
-        <h3>Avisos de shiny</h3>
-        <p>O PokeDeck avisa quando uma das suas contas captura um shiny: ele olha o contador ✦ do painel da sessão e a aba Sistema do chat, onde só vale a linha com o nick da própria conta. Os shinys de outros jogadores não geram aviso.</p>
-        <h3>Avisos por tier</h3>
-        <p>O PokeDeck avisa quando um pokémon raro aparece na caçada de uma das suas contas e quando ela o captura. Em <b>Ajustes</b> cada um dos dois avisos tem a sua escolha: desligado, só S, A ou melhor, B ou melhor ou C ou melhor.</p>
-        <h3>📸 Álbum de raros</h3>
-        <p>Quando um pokémon raro entra na tela da caçada ou é capturado por uma das suas contas, o PokeDeck tira um print e guarda na aba <b>Álbum</b>. Em <b>Guardar</b> você escolhe o tier: só S, A ou melhor, B ou melhor ou C ou melhor. Todo shiny entra, em qualquer tier. O resto é descartado. Essa escolha é separada da dos avisos. As contas no fundo também entram. Pra excluir uma imagem, use o <b>🗑</b> dela; pra excluir várias, <b>🗑 Excluir várias</b>, que marca uma por uma ou todas as do filtro. O álbum guarda até 1.000 registros; passando disso, sai o de pior tier mais antigo.</p>
-        <h3>Tempo pro próximo nível</h3>
-        <p>Aparece no HUD do treinador (⏱) e no Início. Ele mede o XP que entrou nos últimos 15 min. No primeiro minuto usa o XP/h do painel da sessão e mostra um <b>~</b> na frente.</p>
-        <h3>Recordes</h3>
-        <p>Depois de 1 hora caçando num local com o mesmo pokémon em campo, o PokeDeck guarda a média de XP/h dessa hora (o XP que entrou de verdade). Fica só o pokémon com a maior média em cada local. O recorde aparece nos cartões da lista de caçadas, no painel da sessão e na aba Recordes. Cada conta tem os seus recordes. Os de antes da 0.56 do jogo (26/12/2026), que mudou o XP das caçadas, ficam marcados e não entram na comparação: a primeira hora medida depois entra no lugar.</p>
-        <h3>Capturas</h3>
-        <p>A aba <b>Capturas</b> guarda cada pokémon que as suas contas capturam: nível, IV, tier, shiny, local, conta e hora. Dá pra buscar pelo nome, filtrar e ordenar clicando no título da coluna. O IV é a soma dos seis atributos (o máximo é 186); passe o mouse em cima pra ver cada um. Só entram as capturas feitas com o PokeDeck aberto. O botão <b>🗑 Zerar a lista</b> apaga as capturas de uma conta ou de todas, e dá pra manter shiny, Tier S e Tier A. Recordes, metas, álbum, diário e Wrapped não mudam.</p>
-        <h3>🍀 Medidor de Sorte</h3>
-        <p>Fica no alto da aba <b>Capturas</b> e segue a conta e o período escolhidos ali. Ele compara os shinys, Tier S e Tier A que apareceram com o esperado para o tanto de selvagens que a conta venceu, pelas chances que o jogo divulga. Vale o que apareceu, porque capturar depende da bola. Começa a contar nesta versão do PokeDeck, e zerar a lista de capturas não mexe nele.</p>
-        <h3>Contas excluídas</h3>
-        <p>Quando você remove uma conta, o histórico dela continua guardado e ela segue no Diário e no Wrapped. Pra apagar, marque a caixinha na hora de remover ou use <b>Ajustes › Contas excluídas</b>. Só aparecem ali contas que não estão mais no app.</p>
-        <h3>Início e tipo do dia</h3>
-        <p>No Início, a turma anda pela estrada enquanto alguma conta caça: na frente, a skin que a conta está usando (clique nela), depois o pokémon em campo de cada conta e os mais capturados de hoje. O céu muda com a hora. As metas viram trilhas, com o pokémon andando até a chegada.</p>
-        <p>O <b>tipo do dia</b> é um bônus do próprio jogo: os seus pokémon daquele tipo ganham mais XP por abate. O XP do treinador, o dano e a chance de captura não mudam. Ele troca todo dia à meia-noite de Brasília. O PokeDeck lê da tela do jogo, então aparece depois que uma conta entra.</p>
-        <h3>Metas</h3>
-        <p>Embaixo das metas fica o <b>Bestiário</b> de cada conta: o bônus total, os níveis prontos, o que falta pouco e em quais caçadas cada espécie aparece. O botão <b>⚑ Virar meta</b> cria a meta do próximo nível daquela espécie, contada pelo total de capturas do jogo. Quando um nível fica pronto, o PokeDeck avisa. Ele não resgata sozinho: resgate no jogo ou pelo celular, com PokeGold, e só aí o bônus passa a valer.</p>
-        <p>Na aba <b>Metas</b> você cria metas de nível, de XP ou de capturas, pra uma conta ou pra todas, com prazo por dia, por semana ou até conseguir. A previsão usa o ritmo de agora e conta com a conta caçando sem parar. O jogo só mostra o XP do nível atual, então a previsão de vários níveis à frente é uma <b>estimativa</b>, que melhora conforme as contas sobem de nível. O PokeDeck avisa quando uma meta é cumprida. Ficou fácil ou difícil demais? O <b>✎</b> no cartão muda a meta: trocar só o número mantém o que ela já contou, e trocar a conta, o prazo ou o pokémon recomeça a contagem. Quem bate uma meta 3 dias ou 2 semanas seguidas recebe no cartão a sugestão de um número maior, tirado do que andou fazendo: um clique aceita, e <b>Agora não</b> deixa como está.</p>
-        <h3>Atalhos e janela solta</h3>
-        <p><b>Ctrl+1</b> a <b>Ctrl+4</b> trocam de conta, na ordem das abas, com o PokeDeck na frente. O botão <b>⧉</b> abre a conta numa janela separada, que dá pra pôr no segundo monitor. Ela não recarrega, e o PokeDeck lembra o lugar e o tamanho. Fechar essa janela traz a conta de volta. As extensões da conta continuam funcionando nela, mas os botões das extensões só aparecem na janela principal.</p>
-        <h3>Tela dividida</h3>
-        <p>Em <b>Jogar</b>, os botões no canto das abas escolhem como ver as contas: <b>▢ Uma conta</b>, <b>▦ Dividir tela</b> (todas do mesmo tamanho: 2 lado a lado, 3 ou 4 em grade) ou <b>◧ Destaque</b> (a conta principal ★ grande e as outras empilhadas no canto; o botão <b>⇱</b> de uma pequena, ou clicar na aba dela, põe ela no lugar grande). O zoom da tela dividida fica na barra de cima. Clique em <b>⤢</b> numa conta para voltar a ver só ela.</p>
-        <h3>Conta principal e ordem das abas</h3>
-        <p>A <b>★</b> marca a conta principal: ela fica em primeiro e é a que abre selecionada. Para mudar a ordem das outras, arraste as abas lá em cima.</p>
-        <h3>Diário e vigia</h3>
-        <p>Em 📈 Evolução ficam o XP por dia, o XP por hora e o calendário com os melhores dias de cada mês. Clique num dia para ver as horas dele. O XP por hora é guardado desde a versão 0.9.4, por 90 dias. O Diário, o Wrapped e os Recordes contam só o lançamento do jogo, de 22/12/2026 em diante.</p>
-        <p>O Diário conta as horas logadas, o XP, os níveis e os locais de cada conta por dia. O vigia avisa quando uma conta está caçando sem ganhar XP há alguns minutos, reabre sozinho a conta cuja página travou e, quando a conexão cai e o jogo volta para a página inicial, clica em <b>Jogar grátis</b> e <b>Continuar</b> para entrar de novo. Os dois se ajustam em Ajustes.</p>
-        <h3>Bom dia e Wrapped</h3>
-        <p>Quando você volta pro PC depois de pelo menos 3 h longe, o Início mostra o <b>Bom dia</b>: o que cada conta fez nesse tempo (horas caçando, XP, níveis, shinys, locais e se alguma caiu e voltou). O botão <b>☀ Bom dia</b> abre o último de novo. O <b>Wrapped</b> resume a semana ou o mês, no total ou por conta, e dá para salvar como imagem ou copiar.</p>
-        <h3>🗺 Caçadas</h3>
-        <p>O <b>Planejador</b> coloca em ordem as caçadas do jogo pro time da conta, conforme o objetivo: XP, Tier A e S, espécie que falta na Pokédex ou skin da temporada. O XP/h é uma estimativa: a tabela que o próprio jogo usa pra recomendar caçada, corrigida pelo seu nível, pelos golpes do seu time e pelos seus recordes. <b>Todas as caçadas</b> mostra a lista inteira, com quem aparece em cada uma, a porcentagem, os tipos e os golpes que batem dobrado ali. Toque no seu principal pra ver só onde ele tem vantagem, ou escolha um tipo de golpe. O botão <b>Ir</b> pergunta antes e leva a conta pra caçada pela lista do próprio jogo. Insígnia nova libera as caçadas em segundos. <b>Skins</b> mostra as da temporada, onde caçar cada uma e as que você já tem. <b>IV e fusão</b> dá a cada pokémon uma nota de 0 a 100 que conta só o IV que vira dano na caçada, e mostra a chance e o custo médio de cada nível de fusão. É tudo consulta: nada muda no jogo. A mesma tela está no celular, na aba Caçadas.</p>
-        <h3>⚔ Tipos</h3>
-        <p>Embaixo do pokémon em campo, dentro do jogo, aparecem o tipo dele e, depois do <b>🛡</b>, os tipos que dão 2x nele na caçada (em quem ele bate forte o próprio jogo já mostra no "Contra"). Na linha de baixo ficam os selvagens que apareceram na caçada desde que a conta chegou: <b>▲</b> quando o seu pokémon leva vantagem, <b>▼</b> quando é o contrário. A conta usa os golpes que ele tem de verdade e a regra da caçada: no máximo 2x e no mínimo ½x (4x e imunidade só existem em ginásio). A aba <b>⚔ Tipos</b> mostra tudo isso maior, de cada conta, com os melhores tipos de golpe pra caçada de agora e a tabela de tipos inteira. Pra ver outro pokémon, digite o nome na busca. Dá pra esconder dentro do jogo em Ajustes.</p>
-        <h3>🧩 Extensões</h3>
-        <p>Na aba <b>🧩 Extensões</b>, escolha a conta e adicione pela <b>Chrome Web Store</b> (abre a loja; o botão <b>Adicionar</b> do PokeDeck fica na barra de cima) ou colando o link da extensão. Com o <b>Modo desenvolvedor</b> ligado, dá pra usar uma <b>pasta do computador</b>: ela é usada direto, e o <b>⟳</b> relê os arquivos que você mudou. Antes de instalar aparece o que ela vai poder fazer. O botão das extensões fica na barra de cima da conta, em Jogar.</p>
-        <p><b>Nem toda extensão funciona:</b> o PokeDeck não é o Chrome inteiro. As que mudam a página do jogo e as que têm janelinha costumam funcionar. Bloqueadores de anúncio, Tampermonkey e as que usam painel lateral ou login do Google não funcionam direito. As extensões da loja só se atualizam quando você clica em <b>Atualizar</b>. <b>Cuidado:</b> uma extensão que enxerga o Pokehunt mexe na sua conta logada; só instale as que você confia.</p>
-        <h3>🧹 Limpar memória</h3>
-        <p>Com as horas, a página do jogo vai juntando memória. O <b>🧹</b> (no cabeçalho de cada conta, na barra de cima e em "🧹 Limpar todas", ao lado das abas) limpa o cache da conta e recarrega a página: <b>o login continua</b> e ela volta a caçar sozinha, com a 🔋 se estava ligada. O PokeDeck também faz isso sozinho quando a conta passa do limite ou de tempos em tempos (Ajustes › Economia), sempre uma conta por vez e nunca a que você está olhando. A memória de cada conta aparece no cabeçalho e fica laranja quando passa do limite.</p>
-        <h3>🍃 Otimização</h3>
-        <p>O botão <b>🍃</b> deixa o jogo inteiro na tela, mas com o mínimo de efeitos e de memória. Ele põe as opções de imagem do próprio jogo no mínimo (sem sombra, clima, dia e noite e tremida, a 30 quadros por segundo), tira as sombras e as animações da interface, guarda menos sprites na memória e não carrega os sons da conta que está muda. A cada 5 minutos ele também solta a memória parada, sem recarregar a página. Ligar ou desligar recarrega a conta, e ela volta a caçar sozinha. Desligando, as opções do jogo voltam como estavam. Se você ligar o som de uma conta com a 🍃, a música volta quando mudar de lugar ou recarregar.</p>
-        <p>A diferença pra <b>🔋</b>: a 🔋 esconde o mapa e poupa mais a placa de vídeo; a 🍃 mantém o mapa e poupa memória. Dá pra usar as duas juntas.</p>
-        <h3>🔋 Economia de energia</h3>
-        <p>O botão <b>🔋</b> (na barra de cima, ou no cabeçalho de cada conta na tela dividida) deixa a página do jogo só com a <b>Equipe</b>, a <b>Esta Sessão</b> e a <b>caçada</b>, num fundo escuro, sem o mapa e sem animações. A caçada continua normal e nada é clicado no jogo. Em Ajustes dá pra ligar sozinho nas contas que estão no fundo. Desligando, a página volta exatamente como estava.</p>
-        <h3>Economia</h3>
-        <p>As contas que não estão na tela ficam sem som e sem animações (elas continuam caçando). Em Ajustes dá para ligar um limite de memória: a conta que passar dele é reaberta sozinha.</p>
-        <h3>Painel no celular</h3>
-        <p>Em <b>Ajustes › Celular › Passo a passo</b> você liga uma página que mostra no celular o XP/h, se vale mudar de caçada, as capturas e o resumo do dia, e que vira um ícone na tela dele. Depois de vários erros seguidos na senha, a entrada fica bloqueada por um tempo; os aparelhos que já entraram continuam.</p>
-        <h3>Mini painel</h3>
-        <p>O botão <b>Mini</b>, na lateral, liga uma janelinha que fica por cima dos outros programas com o XP/h, o tempo pro próximo nível e os shinys de hoje de cada conta. Arraste pela barrinha de cima pra onde quiser: ela lembra o lugar. Clicar numa conta abre o PokeDeck nela. Em <b>Ajustes</b> você escolhe a transparência, o tamanho, as contas e os números. Ela só mostra o que o PokeDeck já leu, sem abrir o jogo de novo. Por cima de um jogo em tela cheia exclusiva ela pode não aparecer; use o jogo em janela ou em tela cheia sem borda.</p>
-        <h3>Se algo parar de aparecer</h3>
-        <p>O Pokehunt muda bastante. Se o tempo ou os recordes sumirem, recarregue a conta (botão ⟳). Se continuar, o jogo mudou a tela e o PokeDeck precisa de uma atualização.</p>
-        <p class="dim">Projeto independente, sem ligação com o Pokehunt. O app lê a tela do jogo e não joga por você. Os únicos cliques são para voltar pro jogo quando a conexão cai e para trocar de caçada quando você confirma no celular. Ele nunca digita senha.</p>
+      <div id="au-inicio">
+        <div class="au-hero"><h1>Do que você precisa?</h1><input id="au-busca" type="search" placeholder="Procurar: shiny, memória, celular..." aria-label="Procurar na Ajuda" autocomplete="off"><span id="au-poke"></span></div>
+        <div id="au-mural"></div>
+        <p class="au-pe">Projeto independente, sem ligação com o Pokehunt. O PokeDeck lê a tela do jogo e não joga por você.</p>
       </div>
+      <article id="au-topico" hidden></article>
     </section>
 
     <section class="page" id="page-ajustes">
-      <header class="page-head"><div><h1>Ajustes</h1></div></header>
-      <div class="card list" id="ajustes"></div>
+      <aside><h1>Ajustes</h1><nav id="aj-lado" aria-label="Assuntos dos Ajustes"></nav></aside>
+      <div id="aj-rola"><div id="ajustes"></div></div>
     </section>
   </main>
 
@@ -306,5 +273,9 @@
   <script src="cacadas.js"></script>
   <script src="celular.js"></script>
   <script src="limpeza.js"></script>
+  <script src="ajustes.js"></script>
+  <script src="ajuda.js"></script>
+  <script src="ajuda-publica.js"></script>
+  <script src="feedback.js"></script>
 </body>
 </html>

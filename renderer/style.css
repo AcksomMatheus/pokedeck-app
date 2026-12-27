@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg: #0b0c12; --s1: #12141e; --s2: #181b28; --s3: #20243a; --s4: #2a2f47;
   --line: rgba(255,255,255,.07); --line-2: rgba(255,255,255,.13);
   --text: #eef0f7; --muted: #8d93a8; --dim: #5f657a;
@@ -91,9 +92,6 @@ input:focus, select:focus { border-color: var(--accent); }
 .toolbar .grow { flex: 1; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .game-area { flex: 1; display: grid; place-items: center; }
 
-.prose h3 { margin: 16px 0 4px; font-size: 15px; }
-.prose h3:first-child { margin-top: 0; }
-.prose p { margin: 0 0 6px; color: #cfd3e0; }
 
 .switch { position: relative; width: 40px; height: 22px; flex: none; }
 .switch input { opacity: 0; width: 0; height: 0; }
@@ -125,8 +123,6 @@ input:focus, select:focus { border-color: var(--accent); }
 .tab.alvo-antes { box-shadow: inset 3px 0 0 var(--accent); }
 .tab.alvo-depois { box-shadow: inset -3px 0 0 var(--accent); }
 .tab[draggable=true] { cursor: grab; }
-#ajustes h2.sec { margin: 18px 0 2px; }
-#ajustes h2.sec:first-child { margin-top: 0; }
 .tab .t-eta, .tab span { white-space: nowrap; }
 
 /* 0.3.0: Bom dia e Wrapped */
@@ -196,8 +192,6 @@ body.com-upd #pages { top: 44px; }
 .mem.alta { color: #ffa04a; font-weight: 600; }
 #tb-limpar.alta { color: #ffa04a; border-color: rgba(255, 160, 74, .5); }
 
-/* Controle deslizante (🔭 Câmera do mapa) */
-.range { width: 200px; accent-color: var(--brand); padding: 0; border: 0; background: none; cursor: pointer; }
 
 /* 0.7.0: ⚔ Tipos */
 #tp-busca { width: 240px; }
@@ -429,12 +423,6 @@ body.com-upd #pages { top: 44px; }
 .nav { position: relative; }
 .nav.ligado { color: var(--ok); }
 .nav.ligado::after { content: ""; position: absolute; top: 6px; right: 14px; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
-.chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 60%; }
-.chip input { position: absolute; opacity: 0; pointer-events: none; }
-.chip span { display: block; padding: 4px 12px; border-radius: var(--r-pill); background: var(--s3); color: var(--muted); font-size: 12.5px; cursor: pointer; }
-.chip span:hover { background: var(--s4); }
-.chip input:checked + span { background: rgba(255, 203, 61, .16); color: var(--brand-2); }
-.chip input:focus-visible + span { outline: 2px solid var(--accent); }
 
 /* 📱 Passo a passo do celular */
 #cel-guia { width: min(820px, 94vw); max-height: 94vh; padding: 0; overflow: auto; color: var(--text); background: var(--s1); border: 1px solid var(--line-2); border-radius: 18px; }

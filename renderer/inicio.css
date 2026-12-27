@@ -205,5 +205,5 @@
 @keyframes in-cresce { from { transform: scaleY(0); } }
 
 body.dorme #page-home, body.dorme #page-metas { visibility: hidden; }
-body.dorme :is(#page-home, #page-metas) *, body.dorme :is(#page-home, #page-metas) *::before, body.dorme :is(#page-home, #page-metas) *::after { animation-play-state: paused !important; }
+body:is(.dorme, .calmo) :is(#page-home, #page-metas) *, body:is(.dorme, .calmo) :is(#page-home, #page-metas) *::before, body:is(.dorme, .calmo) :is(#page-home, #page-metas) *::after { animation-play-state: paused !important; }
 @media (prefers-reduced-motion: reduce) { #page-home *, #page-home *::before, #page-home *::after, #page-metas *, #page-metas *::after { animation: none !important; transition: none !important; } }

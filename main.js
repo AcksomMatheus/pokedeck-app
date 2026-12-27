@@ -21,6 +21,7 @@ const { criarSorte } = require('./sorte');
 const { criarCaca } = require('./caca');
 const { criarLimpeza } = require('./limpeza');
 const { criarMini, arrumar: arrumarMini } = require('./mini');
+const { criarFeedback } = require('./feedback');
 const { criarCelular, arrumar: arrumarCelular, conselho } = require('./celular');
 
 // Jogo rodando mesmo com a janela minimizada ou escondida na bandeja.
@@ -90,7 +91,7 @@ const DEFAULT_CONFIG = {
   zoomGrade: 0.67,        // zoom das contas na tela dividida
   gradeModo: 'igual',     // tela dividida: 'igual' (grade) ou 'destaque' (uma grande e as outras no canto)
   vigia: { semXpMin: 10, reabrirTravada: true, reconectar: true }, // semXpMin 0 = desligado
-  economia: { fundoSemSom: true, fundoSemAnimacao: true, limiteMb: 0, ecoFundo: false, tamanho: 'medio', otimizarMb: 1200, otimizarHoras: 3 }, // otimizar: 🧹 limpar a memória da conta (limite em MB e a cada X horas; 0 = desligado); limiteMb: antigo, não é mais usado // tamanho: dos painéis da 🔋 (pequeno/medio/grande) // ecoFundo: Economia de energia nas contas que não estão na tela // limiteMb 0 = desligado
+  economia: { fundoSemSom: true, fundoSemAnimacao: true, limiteMb: 0, ecoFundo: false, tamanho: 'medio', fpsFora: 30, otimizarMb: 1200, otimizarHoras: 3 }, // otimizar: 🧹 limpar a memória da conta (limite em MB e a cada X horas; 0 = desligado); limiteMb: antigo, não é mais usado // tamanho: dos painéis da 🔋 (pequeno/medio/grande) // ecoFundo: Economia de energia nas contas que não estão na tela // limiteMb 0 = desligado
   album: 'A',             // 📸 álbum de raros: guarda do tier escolhido pra cima ('' = desligado)
   tiposNoJogo: true,      // ⚔ tipos do pokémon em campo e dos selvagens da caçada, dentro do jogo
   atalhos: true,          // Ctrl+1 a Ctrl+4 trocam de conta
@@ -309,7 +310,8 @@ const memoria = new Map();   // id -> MB que a página da conta está usando
 let gameVisible = false, gameRect = null, gameCells = null;
 
 function send(ch, payload) {
-  if (win && !win.isDestroyed()) win.webContents.send(ch, payload);
+  // Janela escondida ou minimizada: ninguém vê os números. Quando ela volta, recebe tudo de uma vez.
+  if (win && !win.isDestroyed() && (naTela(null) || (ch !== 'deck:state' && ch !== 'deck:leitura'))) win.webContents.send(ch, payload);
   if (mini && (ch === 'deck:state' || ch === 'deck:leitura')) mini.atualizar();
 }
 const account = (id) => config.accounts.find((a) => a.id === id);
@@ -322,7 +324,7 @@ function snapshot() {
     versao: app.getVersion(),
   };
 }
-const pushState = () => send('deck:state', snapshot());
+const pushState = () => { if (naTela(null)) send('deck:state', snapshot()); else if (mini) mini.atualizar(); };
 
 function createWindow() {
   const j = config.janela || {};
@@ -720,10 +722,10 @@ function openAccount(a) {
   wc.on('will-navigate', (e, url) => { if (!trusted(url)) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url); } });
   wc.on('dom-ready', () => {
     if (isGame(wc.getURL())) wc.insertCSS(OVERLAY_CSS).catch(() => {});
-    semAnimacao.delete(a.id); otimCss.delete(a.id); // a página nova não tem mais o CSS de antes
+    semAnimacao.delete(a.id); otimCss.delete(a.id); ritmos.delete(a.id); // a página nova não tem mais o CSS de antes
     aplicarFundo(a.id);
   });
-  wc.on('did-start-loading', () => { carregouEm.set(a.id, Date.now()); ecoCss.delete(a.id); semAnimacao.delete(a.id); otimCss.delete(a.id); }); // página nova: o CSS inserido sumiu
+  wc.on('did-start-loading', () => { carregouEm.set(a.id, Date.now()); ecoCss.delete(a.id); semAnimacao.delete(a.id); otimCss.delete(a.id); ritmos.delete(a.id); }); // página nova: o CSS inserido sumiu
   wc.on('did-finish-load', () => { aplicarFundo(a.id); });
   // o aviso fica pelo menos 4 s, pra dar tempo de ver (a página do jogo carrega rápido e depois entra sozinha)
   wc.on('did-stop-loading', () => { const t = recarregando.get(a.id); if (t) setTimeout(() => { if (recarregando.get(a.id) === t && recarregando.delete(a.id)) pushState(); }, Math.max(0, 4000 - (Date.now() - t))); });
@@ -769,13 +771,19 @@ function boundsDe(id) {
   if (config.grade && gameCells) { const c = gameCells.find((x) => x.id === id); return c ? c.rect : null; }
   return id === config.selected && gameRect ? gameRect : null;
 }
+// Com a janela minimizada ou escondida na bandeja, a página sai dela: dentro, continuaria desenhando 60 quadros por
+// segundo sem ninguém ver. A caçada segue igual, como nas contas do fundo.
 function layout() {
   if (!win || win.isDestroyed()) return;
   for (const [id, v] of views) {
-    const rect = boundsDe(id);
-    if (soltas.has(id)) { v.setBounds(rect); aplicarFundo(id); continue; }
+    const rect = boundsDe(id), aberta = naTela(id), s = soltas.get(id);
+    if (s) {
+      const dentro = s.contentView.children.includes(v);
+      if (aberta) { if (!dentro) s.contentView.addChildView(v); v.setBounds(rect); } else if (dentro) s.contentView.removeChildView(v);
+      aplicarFundo(id); continue;
+    }
     const attached = win.contentView.children.includes(v);
-    if (rect) { if (!attached) win.contentView.addChildView(v); v.setBounds(rect); }
+    if (rect && aberta) { if (!attached) win.contentView.addChildView(v); v.setBounds(rect); }
     else if (attached) win.contentView.removeChildView(v);
     aplicarFundo(id);
   }
@@ -815,7 +823,8 @@ function soltar(id) {
   }, 600); };
   s.on('resize', () => { layout(); guardar(); });
   s.on('move', guardar);
-  for (const ev of ['show', 'hide', 'minimize', 'restore']) s.on(ev, () => aplicarFundo(id));
+  for (const ev of ['show', 'hide', 'minimize', 'restore']) s.on(ev, () => { layout(); if (naTela(id) && s.isFocused() && !v.webContents.isDestroyed()) v.webContents.focus(); });
+  for (const ev of ['focus', 'blur', 'closed']) s.on(ev, olharFoco);
   s.on('focus', () => { if (!v.webContents.isDestroyed()) v.webContents.focus(); });
   s.on('close', () => { if (!quitting) devolver(id); });
   a.solta = { ...g, aberta: true }; saveConfig();
@@ -871,9 +880,36 @@ function irParaConta(id) {
 const NO_ANIM_CSS = '*, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }';
 const semAnimacao = new Map(); // id -> chave do CSS inserido
 
+// ---------- Ritmo de cada conta ----------
+// Diz à página o quanto ela pode gastar (game-preload.js › leveGancho): fora da tela, na 🔋, muda, e quantos quadros por
+// segundo o mapa desenha (0 = os do jogo). Com outro programa na frente há 20 s, vale o limite de Ajustes.
+const FORA_MS = 20000;
+let foraDeFoco = false, esperaFoco = null;
+const temFoco = () => [win, ...soltas.values()].some((j) => j && !j.isDestroyed() && j.isFocused());
+function mudarFoco(fora) {
+  if (foraDeFoco === fora) return;
+  foraDeFoco = fora;
+  aplicarFundoTodas();
+  send('deck:foco', !fora);
+}
+function olharFoco() {
+  clearTimeout(esperaFoco);
+  if (temFoco()) mudarFoco(false); else esperaFoco = setTimeout(() => mudarFoco(!temFoco()), FORA_MS);
+}
+const ritmos = new Map(); // id -> o último mandado
+function mandarRitmo(id, wc, visivel, mudo) {
+  const a = account(id), eco = querEco(a, visivel), pequena = config.grade && config.gradeModo === 'destaque' && !soltas.has(id) && id !== destaqueId();
+  const limites = [a.otim || pequena ? 30 : 0, foraDeFoco ? config.economia.fpsFora : 0].filter((n) => n > 0);
+  const livre = desafio.has(id) || fotografando.has(id); // a verificação do Cloudflare e o print do álbum rodam sem limite
+  const r = { visivel: visivel || fotografando.has(id), eco, otim: !!a.otim, mudo, fps: livre || !limites.length ? 0 : Math.min(...limites) }, txt = JSON.stringify(r);
+  if (ritmos.get(id) === txt) return;
+  ritmos.set(id, txt);
+  wc.send('deck:ritmo', r);
+}
+
 // ---------- 🍃 Otimização (por conta) ----------
-// O jogo inteiro na tela, com o mínimo de efeitos e de memória: as opções de imagem do jogo no mínimo e menos sprites
-// guardados (game-preload.js), a interface sem sombra, vidro e animação (game/otim.css), sem carregar os sons da conta
+// O jogo inteiro na tela, com o mínimo de efeitos e de memória: as opções de imagem do jogo no mínimo e menos figuras
+// guardadas (game-preload.js), a interface sem sombra, vidro e animação (game/otim.css), sem carregar os sons da conta
 // que está muda (prepareSession) e uma faxina que solta a memória parada sem recarregar (faxinaOtim).
 // O jogo só lê essas opções ao abrir, então ligar ou desligar recarrega a conta.
 const OTIM_CSS = fs.readFileSync(path.join(__dirname, 'game', 'otim.css'), 'utf8');
@@ -886,6 +922,8 @@ function mudarOtim(a, on) {
 }
 // Pede ao Chromium pra recolher o lixo do JavaScript da página e soltar os caches (imagens, vídeo), como ele faz
 // quando o PC está ficando sem memória. A página não recarrega e a caçada nem percebe.
+// Vale pras contas com a 🍃 ou a 🔋 e pras que estão fora da tela (nestas, de 10 em 10 min): a que você está jogando com
+// o jogo completo não é tocada, porque a faxina dá uma engasgadinha.
 const FAXINA_MS = 5 * 60 * 1000;
 const faxinaEm = new Map(); // id -> última faxina
 let faxinando = false;
@@ -894,17 +932,19 @@ async function faxinaOtim() {
   faxinando = true;
   try {
     const agora = Date.now();
-    let ultima = null;
+    let ultima = null, jogando = false;
     for (const [id, v] of views) {
       const a = account(id), l = leituras.get(id), wc = v.webContents;
-      if (!a || !a.otim || !l || !l.logado || desafio.has(id) || wc.isDestroyed() || wc.isLoading() || wc.debugger.isAttached()) continue;
-      if (agora - (carregouEm.get(id) || 0) < 60000 || agora - (faxinaEm.get(id) || 0) < FAXINA_MS) continue;
+      const visivel = !!boundsDe(id) && naTela(id), leve = !!a && (a.otim || querEco(a, visivel));
+      if (visivel && !leve) jogando = true;
+      if (!a || (!leve && visivel) || !l || !l.logado || desafio.has(id) || wc.isDestroyed() || wc.isLoading() || wc.debugger.isAttached()) continue;
+      if (agora - (carregouEm.get(id) || 0) < 60000 || agora - (faxinaEm.get(id) || 0) < FAXINA_MS * (visivel ? 1 : 2)) continue;
       faxinaEm.set(id, agora);
       await comDepurador(wc, 'HeapProfiler.collectGarbage');
       ultima = wc;
     }
     // O aviso de pouca memória vale pro app inteiro: basta um por rodada.
-    if (ultima && !ultima.isDestroyed()) await comDepurador(ultima, 'Memory.simulatePressureNotification', { level: 'critical' });
+    if (ultima && !ultima.isDestroyed()) await comDepurador(ultima, 'Memory.simulatePressureNotification', { level: jogando ? 'moderate' : 'critical' });
   } finally { faxinando = false; }
 }
 async function comDepurador(wc, comando, dados = {}) {
@@ -913,30 +953,14 @@ async function comDepurador(wc, comando, dados = {}) {
 }
 
 // ---------- Economia de energia (🔋) ----------
-// Mostra só Equipe, Esta Sessão e a caçada (game/eco.css), some com o mapa e deixa o laço de desenho do jogo
-// a 2 quadros por segundo. A caçada continua no servidor; ao desligar, o CSS sai e o desenho volta ao normal.
+// Mostra só Equipe, Esta Sessão e a caçada (game/eco.css) e para o desenho do mapa (game-preload.js › leveGancho).
+// A caçada continua no servidor; ao desligar, o CSS sai e o desenho volta ao normal.
 const ECO_CSS = fs.readFileSync(path.join(__dirname, 'game', 'eco.css'), 'utf8');
 const ecoCss = new Map(); // id -> chave do CSS inserido (null enquanto insere)
 // Tamanho máximo dos painéis da 🔋 na tela (1 = o tamanho do jogo com zoom 100%). Nos quadros pequenos eles
 // ficam menores que isso (cabem no quadro); o limite só segura o quadro grande e a conta sozinha.
 const ECO_MAX = { pequeno: 0.7, medio: 0.9, grande: 1.3 };
 const ECO_JS = (on) => `(() => {
-  if (!window.__phxEco) {
-    const raf = window.requestAnimationFrame.bind(window), caf = window.cancelAnimationFrame.bind(window);
-    const pend = new Map(); let seq = 0;
-    const st = window.__phxEco = { on: false, raf, caf };
-    window.requestAnimationFrame = function (cb) {
-      if (!st.on) return raf(cb);
-      const id = --seq;  // ids negativos: não se confundem com os do navegador
-      pend.set(id, { t: setTimeout(() => { const p = pend.get(id); if (p) p.r = raf((ts) => { pend.delete(id); cb(ts); }); }, 500) });
-      return id;
-    };
-    window.cancelAnimationFrame = function (id) {
-      if (id < 0) { const p = pend.get(id); if (p) { clearTimeout(p.t); if (p.r) caf(p.r); pend.delete(id); } return; }
-      return caf(id);
-    };
-  }
-  window.__phxEco.on = ${on ? 'true' : 'false'};
   document.documentElement.dataset.phxEcoMax = '${ECO_MAX[config.economia.tamanho] || ECO_MAX.medio}';
   document.documentElement.classList.toggle('phx-eco', ${on ? 'true' : 'false'});
   if (!${on ? 'true' : 'false'}) for (const k of [...document.documentElement.style]) if (k.startsWith('--eco-')) document.documentElement.style.removeProperty(k);
@@ -975,7 +999,8 @@ function aplicarFundo(id) {
   const a = account(id), v = views.get(id);
   if (!a || !v || v.webContents.isDestroyed()) return;
   const wc = v.webContents, visivel = !!boundsDe(id) && naTela(id);
-  wc.setAudioMuted(a.muted !== false || (config.economia.fundoSemSom && !visivel));
+  const mudo = a.muted !== false || (config.economia.fundoSemSom && !visivel);
+  wc.setAudioMuted(mudo);
   // No modo destaque, a conta grande usa o zoom dela; as pequenas, o zoom da tela dividida.
   let zoom = config.grade && gameVisible && gameCells && !soltas.has(id) && !(config.gradeModo === 'destaque' && id === destaqueId()) ? config.zoomGrade : a.zoom || 1;
   // Com a 🔋 num quadro estreito, o jogo trocaria pro layout compacto (abaixo de 900 px a Equipe vira uma tira e a
@@ -985,6 +1010,7 @@ function aplicarFundo(id) {
   if (querEco(a, visivel) && b && b.width > 0 && b.width / zoom < 920) zoom = Math.max(0.25, b.width / 920);
   if (Math.abs(wc.getZoomFactor() - zoom) > 0.001) wc.setZoomFactor(zoom);
   aplicarEco(id, querEco(a, visivel));
+  if (isGame(wc.getURL())) mandarRitmo(id, wc, visivel, mudo);
   const quer = config.economia.fundoSemAnimacao && !visivel && isGame(wc.getURL()) && !desafio.has(id);
   ligarCss(semAnimacao, id, wc, NO_ANIM_CSS, quer);
   ligarCss(otimCss, id, wc, OTIM_CSS, !!a.otim && isGame(wc.getURL()) && !desafio.has(id));
@@ -1288,7 +1314,7 @@ async function fotografarAgora(id, raro, momento, alvo) {
   const a = account(id), v = views.get(id);
   if (!a || !v || !win || win.isDestroyed() || v.webContents.isDestroyed() || !isGame(v.webContents.getURL()) || desafio.has(id)) return null;
   const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
-  const temLugar = !!boundsDe(id), comEco = ecoCss.has(id);
+  const temLugar = !!boundsDe(id) && naTela(id), comEco = ecoCss.has(id);
   if (comEco && temLugar && naTela(id) && !raro.shiny && !tierVale(raro.tier, 'A')) return null;
   const preparar = !temLugar || comEco;
   let estudio = null;
@@ -1514,6 +1540,7 @@ function setupIpc() {
       if (s.economia && typeof s.economia === 'object') {
         for (const k of ['fundoSemSom', 'fundoSemAnimacao', 'ecoFundo']) if (k in s.economia) config.economia[k] = !!s.economia[k];
         if (ECO_MAX[s.economia.tamanho]) { config.economia.tamanho = s.economia.tamanho; for (const id of ecoCss.keys()) { const v = views.get(id); if (v && !v.webContents.isDestroyed()) v.webContents.executeJavaScript(ECO_JS(true)).catch(() => {}); } }
+        if ([0, 15, 30].includes(Number(s.economia.fpsFora))) config.economia.fpsFora = Number(s.economia.fpsFora);
         if ('otimizarMb' in s.economia) config.economia.otimizarMb = Math.max(0, Math.min(16000, s.economia.otimizarMb | 0));
         if ('otimizarHoras' in s.economia) config.economia.otimizarHoras = Math.max(0, Math.min(48, Number(s.economia.otimizarHoras) || 0));
       }
@@ -1601,6 +1628,7 @@ app.whenReady().then(() => {
   });
   setupIpc();
   setupIpcAtualizacao();
+  criarFeedback({ ipcMain, net, versao: () => app.getVersion(), janela: () => win, vistas: () => (gameVisible ? [...views.values()].filter((v) => !v.webContents.isDestroyed() && win.contentView.children.includes(v)) : []) });
   album = criarAlbum({
     ipcMain, readJson, writeJson, pasta: dataFile('album'), tierVale, minimo: () => config.album, conta: account, nomeDaEspecie, fotografar, esperarCartao,
     especieDoNome: (n) => { nomeDaEspecie(''); const e = [...nomesEspecies].find(([, nome]) => nome.toLowerCase() === n.toLowerCase()); return e && e[0]; },
@@ -1627,7 +1655,22 @@ app.whenReady().then(() => {
   mini.aplicar();
   try { createTray(); } catch {}
   win.on('resize', layout);
-  for (const ev of ['show', 'hide', 'minimize', 'restore']) win.on(ev, () => { aplicarFundoTodas(); send('deck:janela', win.isVisible() && !win.isMinimized()); });
+  for (const ev of ['show', 'hide', 'minimize', 'restore']) win.on(ev, () => {
+    if (!naTela(null)) devolverTeclado = true;
+    layout(); send('deck:janela', naTela(null)); pushState();
+    tecladoDaConta();
+  });
+  // A página da conta saiu da janela enquanto ela estava fechada: na volta, o teclado é dela de novo.
+  let devolverTeclado = false;
+  const tecladoDaConta = () => {
+    if (!devolverTeclado || !naTela(null) || !win.isFocused()) return;
+    devolverTeclado = false;
+    const v = gameVisible && !config.grade && !soltas.has(config.selected) && views.get(config.selected);
+    if (v && !v.webContents.isDestroyed()) v.webContents.focus();
+  };
+  win.on('focus', tecladoDaConta);
+  for (const ev of ['focus', 'blur']) win.on(ev, olharFoco);
+  olharFoco();
   const bomDiaJa = () => setTimeout(() => { try { verBomDia(); } catch {} }, 1500);
   for (const ev of ['focus', 'show', 'restore']) win.on(ev, bomDiaJa);
   for (const ev of ['resume', 'unlock-screen']) powerMonitor.on(ev, bomDiaJa);

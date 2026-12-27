@@ -324,5 +324,7 @@ new MutationObserver(() => {
 }).observe($('#page-home'), { attributes: true, attributeFilter: ['class'] });
 $('#page-home').addEventListener('click', (e) => { const b = e.target.closest('[data-ir]'); if (b) irPara(b.dataset.ir); });
 // Janela escondida ou minimizada: nada anima.
+// Com outro programa na frente há 20 s, os números continuam andando, mas os desenhos param.
+window.deck.on('deck:foco', (naFrente) => inClasse(document.body, 'calmo', !naFrente));
 window.deck.on('deck:janela', (visivel) => { inClasse(document.body, 'dorme', !visivel); if (visivel) inBuscar(); });
 inBuscar();

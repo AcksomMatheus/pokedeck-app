@@ -32,7 +32,7 @@ function irPara(p) {
   render();
   syncView();
 }
-document.querySelectorAll('.nav[data-page]').forEach((b) => b.addEventListener('click', () => irPara(b.dataset.page)));
+document.querySelectorAll('.nav[data-page]:not(#nav-feedback)').forEach((b) => b.addEventListener('click', () => irPara(b.dataset.page)));
 
 // A página do jogo é desenhada pelo app por cima da área #game-area.
 // Na tela dividida, cada conta ganha uma célula: uma faixa com o nome (desenhada aqui) e o jogo logo abaixo.
@@ -72,14 +72,14 @@ function renderGrade() {
   if (!emGrade()) {
     const a = state.accounts.find((x) => x.id === state.selected), modo = a && a.solta ? `solta-${a.id}-${a.name}` : 'uma';
     if (area.dataset.modo === modo) return;
-    area.dataset.modo = modo;
+    area.dataset.modo = modo; area._html = null;
     area.innerHTML = modo === 'uma' ? '<p class="dim">Carregando o jogo...</p>' : `<div class="solta-aviso"><p><b>${esc(a.name)}</b> está numa janela separada.</p><div class="row"><button class="btn" id="so-ver">Mostrar a janela</button><button class="btn ghost" id="so-volta">Trazer de volta</button></div></div>`;
     if (modo !== 'uma') { $('#so-ver').onclick = () => act('deck:soltar', a.id); $('#so-volta').onclick = () => act('deck:devolver', a.id); }
     return;
   }
   area.dataset.modo = 'grade';
   const r = area.getBoundingClientRect();
-  area.innerHTML = celulas(r).map(({ a, x, y, w, h, grande }) => {
+  const html = celulas(r).map(({ a, x, y, w, h, grande }) => {
     const l = a.leitura || {};
     const [cls] = statusConta(a.leitura);
     return `<div class="cel${emDestaque() && !grande ? ' pequena' : ''}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px">
@@ -94,6 +94,7 @@ function renderGrade() {
         ${emDestaque() && !grande ? `<button class="icon-btn mini" data-grande="${esc(a.id)}" title="Pôr esta conta no lugar grande">⇱</button>` : ''}${emDestaque() && !grande ? '' : `<button class="icon-btn mini" data-soltar="${esc(a.id)}" title="${DICA_SOLTAR}">⧉</button>`}<button class="icon-btn mini" data-so="${esc(a.id)}" title="Ver só esta conta">⤢</button></div>
     </div>`;
   }).join('');
+  if (!mudou(area, html)) return;
   area.querySelectorAll('[data-so]').forEach((b) => b.addEventListener('click', async () => { await window.deck.invoke('deck:select', b.dataset.so); act('deck:settings', { grade: false }); }));
   area.querySelectorAll('[data-soltar]').forEach((b) => b.addEventListener('click', () => act('deck:soltar', b.dataset.soltar)));
   area.querySelectorAll('[data-grande]').forEach((b) => b.addEventListener('click', () => act('deck:destaque', b.dataset.grande)));
@@ -133,6 +134,8 @@ function statusConta(l) {
 $('#home-add').addEventListener('click', async () => { await act('deck:add'); irPara('jogo'); });
 
 // ---------- Jogar ----------
+// Só refaz um pedaço da tela se ele mudou mesmo: as leituras chegam a cada 5 s por conta, quase sempre com tudo igual.
+function mudou(el, html) { if (el._html === html && el.childNodes.length) return false; el._html = html; el.innerHTML = html; return true; }
 let arrastando = null;
 function renderTabs() {
   if (arrastando) return; // não redesenha no meio de um arraste
@@ -148,7 +151,8 @@ function renderTabs() {
   const bm = (m, txt, dica) => `<button class="tab tab-modo${modo === m ? ' on' : ''}" data-modo="${m}" title="${dica}">${txt}</button>`;
   const div = state.accounts.length > 1 ? `<span class="tabs-fill"></span><span class="modos" id="tab-grade">${bm('uma', '▢ Uma conta', 'Uma conta por vez')}${bm('igual', '▦ Dividir tela', 'Todas as contas do mesmo tamanho')}${bm('destaque', '◧ Destaque', 'A conta principal (★) grande e as outras no canto. Clique numa conta pequena para pôr ela no lugar grande.')}</span>` : '';
   const todas = state.accounts.length > 1 ? '<button class="tab tab-modo" id="tab-limpar" title="🧹 Limpar a memória de todas: uma conta por vez, sem perder o login">🧹 Limpar todas</button><button class="tab tab-modo" id="tab-reload" title="Recarregar a página de todas as contas (os logins continuam salvos)">⟳ Recarregar todas</button>' : '';
-  $('#tabs').innerHTML = tabs + add + (div ? div.replace('<span class="modos"', todas + '<span class="modos"') : '');
+  const html = tabs + add + (div ? div.replace('<span class="modos"', todas + '<span class="modos"') : '');
+  if (!mudou($('#tabs'), html)) return;
   const tl = $('#tab-limpar'); if (tl) tl.addEventListener('click', () => { act('deck:limpar:todas'); toast('Limpando a memória das contas, uma por vez...'); });
   const tr = $('#tab-reload'); if (tr) tr.addEventListener('click', () => { act('deck:reload:todas'); toast('Recarregando todas as contas...'); });
   $('#tabs').querySelectorAll('.tab[data-id]').forEach((b) => {
@@ -183,26 +187,27 @@ function renderTabs() {
 const DICA_SOLTAR = 'Janela solta: abre esta conta numa janela separada, pro segundo monitor. Não recarrega; fechar a janela traz a conta de volta.';
 const ZOOMS = [0.5, 0.6, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25];
 const opcoesZoom = (atual) => ZOOMS.map((z) => `<option value="${z}"${Math.abs((atual || 1) - z) < 0.01 ? ' selected' : ''}>${Math.round(z * 100)}%</option>`).join('');
-// Memória da conta: "640 MB" ou "1,1 GB"; fica laranja quando passa do limite do 🧹 (Ajustes › Economia).
+// Memória da conta: "640 MB" ou "1,1 GB"; fica laranja quando passa do limite do 🧹 (Ajustes › Desempenho).
 const fmtMem = (mb) => (mb >= 1000 ? (mb / 1024).toFixed(1).replace('.', ',') + ' GB' : Math.round(mb) + ' MB');
 const memAlta = (mb) => { const lim = (state.economia && state.economia.otimizarMb) || 1200; return mb > lim; };
-const memTag = (a) => (a.memMb ? `<span class="mem${memAlta(a.memMb) ? ' alta' : ''}" title="Memória que a página desta conta está usando. Acima do limite, o PokeDeck limpa sozinho (Ajustes › Economia).">${fmtMem(a.memMb)}</span>` : '');
+const memTag = (a) => (a.memMb ? `<span class="mem${memAlta(a.memMb) ? ' alta' : ''}" title="Memória que a página desta conta está usando. Acima do limite, o PokeDeck limpa sozinho (Ajustes › Desempenho).">${fmtMem(a.memMb)}</span>` : '');
 const avisoCarga = (a) => (a.limpando === 'agora' ? '<span class="recarregando">🧹 Limpando...</span>' : a.limpando === 'fila' ? '<span class="dim">🧹 na fila</span>' : a.carregando ? '<span class="recarregando">⟳ Recarregando...</span>' : '');
 const dicaOtim = (a) => (a.otim ? 'Desligar a Otimização (os efeitos do jogo voltam como estavam). A conta recarrega.' : 'Otimização: o jogo inteiro, sem sombras nem efeitos, usando menos memória. A conta recarrega e volta a caçar sozinha.');
 function renderToolbar() {
   if (emGrade()) {
     const n = naPrincipal().length;
-    $('#toolbar').innerHTML = `<span class="grow" id="tb-info">${emDestaque() ? `Destaque: ${esc((state.accounts.find((a) => a.id === state.destaque) || {}).name || '')} grande e ${n - 1} no canto. ⇱ põe uma conta no lugar grande; ⤢ mostra só ela.` : `Tela dividida: ${n} contas ao mesmo tempo. Clique em ⤢ para ver só uma.`}</span>
+    const html = `<span class="grow" id="tb-info">${emDestaque() ? `Destaque: ${esc((state.accounts.find((a) => a.id === state.destaque) || {}).name || '')} grande e ${n - 1} no canto. ⇱ põe uma conta no lugar grande; ⤢ mostra só ela.` : `Tela dividida: ${n} contas ao mesmo tempo. Clique em ⤢ para ver só uma.`}</span>
       <label class="dim" for="tb-zoomg">Zoom</label><select id="tb-zoomg" title="${emDestaque() ? 'Zoom das contas pequenas (a grande usa o zoom dela)' : 'Zoom das contas na tela dividida'}">${opcoesZoom(state.zoomGrade)}</select>`;
+    if (!mudou($('#toolbar'), html)) return;
     $('#tb-zoomg').onchange = (e) => act('deck:settings', { zoomGrade: Number(e.target.value) });
     return;
   }
   const a = state.accounts.find((x) => x.id === state.selected);
-  if (!a) { $('#toolbar').innerHTML = '<span class="grow">Nenhuma conta.</span>'; return; }
+  if (!a) { mudou($('#toolbar'), '<span class="grow">Nenhuma conta.</span>'); return; }
   const l = a.leitura || {};
   const info = l.logado ? `${l.nivel ? `Nível ${l.nivel} · ` : ''}${l.local ? `${l.local} · ` : ''}${nf(l.xphMedido || l.xphPainel)} XP/h${l.eta ? ` · próximo nível em ${l.etaAprox ? '~' : ''}${l.eta}` : ''}` : 'Entre na sua conta do Pokehunt nesta aba.';
   const principal = state.principal === a.id;
-  $('#toolbar').innerHTML = `
+  const html = `
     <span class="grow" id="tb-info">${esc(info)}</span>
     ${typeof botoesExt === 'function' ? botoesExt(a.id) : ''}
     <button class="icon-btn estrela${principal ? ' on' : ''}" id="tb-star" title="${principal ? 'Deixar de ser a conta principal' : 'Marcar como conta principal: fica em primeiro e abre selecionada'}">${principal ? '★' : '☆'}</button>
@@ -215,6 +220,7 @@ function renderToolbar() {
     <button class="btn ghost sm" id="tb-reload" title="Recarregar a página desta conta (o login continua salvo). Atalho: F5 ou Ctrl+R com a conta clicada.">${a.carregando ? '⟳ Recarregando...' : '⟳ Recarregar'}</button>
     <button class="btn ghost sm" id="tb-rename">Renomear</button>
     <button class="btn ghost sm" id="tb-remove">Remover</button>`;
+  if (!mudou($('#toolbar'), html)) return;
   $('#toolbar').querySelectorAll('[data-ext]').forEach((b) => { b.onclick = () => clicarExt(a.id, b); });
   $('#tb-star').onclick = () => act('deck:principal', a.id);
   $('#tb-zoom').onchange = (e) => act('deck:zoom', a.id, Number(e.target.value));
@@ -227,6 +233,7 @@ function renderToolbar() {
   $('#tb-remove').onclick = () => act('deck:remove', a.id);
   $('#tb-rename').onclick = () => {
     const span = $('#tb-info');
+    $('#toolbar')._html = null; // o campo do nome entra no lugar: ao sair, refaz
     span.innerHTML = `<input type="text" id="tb-nome" maxlength="24" value="${esc(a.name)}">`;
     const inp = $('#tb-nome');
     inp.focus(); inp.select();
@@ -473,142 +480,8 @@ function textoUpd() {
 window.deck.on('deck:update', (u) => { if (upd.instalarAoBaixar && u.fase === 'erro') toast('Não deu para baixar a versão nova agora. O PokeDeck tenta de novo em 15 min.'); upd = u; renderUpd(); });
 window.deck.invoke('deck:update').then((u) => { upd = u; renderUpd(); });
 
-// ---------- Ajustes ----------
+// Os tiers das caixinhas de escolha (Álbum).
 const OPCOES_TIER = [['', 'Desligado'], ['S', 'Só Tier S'], ['A', 'Tier A ou melhor'], ['B', 'Tier B ou melhor'], ['C', 'Tier C ou melhor']];
-const MINI_NUMEROS = [['nivel', 'Nível'], ['local', 'Local'], ['xph', 'XP/h'], ['eta', 'Próximo nível'], ['shinys', 'Shinys de hoje']];
-const chips = (nome, itens) => `<div class="chips">${itens.map(([v, t, on]) => `<label class="chip"><input type="checkbox" data-${nome}="${esc(v)}"${on ? ' checked' : ''}><span>${esc(t)}</span></label>`).join('')}</div>`;
-function textoCelular() {
-  const c = state.celular;
-  if (!c.ativo) return 'Desligado.';
-  if (!c.temSenha) return 'Falta a senha: o painel só abre depois que você escolher uma.';
-  if (c.erro) return c.erro;
-  if (c.estado !== 'ligado') return 'Abrindo...';
-  return `Ligado em http://${c.enderecos[0] || '<IP deste PC>'}:${c.porta}. ${c.soEmCasa ? 'Só abre no Wi-Fi de casa.' : 'De fora de casa, só pelo endereço https do servidor que repassa pra esta porta.'} Não libere essa porta no roteador.`;
-}
-function renderAjustes() {
-  const sw = (id, on, t, d) => `<div class="item"><div class="grow"><b>${t}</b><small>${d}</small></div><label class="switch"><input type="checkbox" id="${id}"${on ? ' checked' : ''}><span></span></label></div>`;
-  const sel = (id, atual, opcoes, t, d) => `<div class="item"><div class="grow"><b>${t}</b><small>${d}</small></div><select id="${id}">${opcoes.map(([v, txt]) => `<option value="${v}"${String(atual) === String(v) ? ' selected' : ''}>${txt}</option>`).join('')}</select></div>`;
-  $('#ajustes').innerHTML = [
-    sw('aj-bandeja', state.bandeja, 'Fechar vai para a bandeja', 'O X esconde a janela e as contas continuam caçando. Para sair de vez, use o ícone na bandeja.'),
-    sw('aj-pc', state.iniciarComPC, 'Abrir junto com o Windows', 'Abre escondido na bandeja, já com as contas caçando.'),
-    sw('aj-nivel', state.avisos.nivel, 'Avisar quando subir de nível', 'Uma notificação do Windows com o nível novo.'),
-    sw('aj-shiny', state.avisos.shiny, 'Avisar quando capturar um shiny', 'Só os shinys que as suas contas pegam, não os que outras pessoas do servidor pegam.'),
-    sel('aj-tiervisto', state.avisos.tierS === false ? '' : state.avisos.tierMin || 'A', OPCOES_TIER, '★ Avisar quando aparecer', 'Notificação do Windows com som quando um selvagem desse tier entra na tela da caçada de uma das suas contas. No jogo o S é 1 em 4.096, o A 1 em 256, o B 1 em 16 e o C 1 em 4: com B ou C o aviso toca muito.'),
-    sel('aj-tierpego', state.avisos.tierPego === false ? '' : state.avisos.tierMinPego || 'A', OPCOES_TIER, '★ Avisar quando capturar', 'Notificação do Windows com som quando uma das suas contas captura um pokémon desse tier. A escolha é separada da de cima.'),
-    sw('aj-skin', state.avisos.skin !== false, '🎁 Avisar quando aparecer uma skin', 'Quando um selvagem com skin de temporada entra na tela da caçada de uma das suas contas, ou quando a skin cai pra ela.'),
-    sw('aj-meta', state.avisos.meta !== false, 'Avisar quando cumprir uma meta', 'As metas são criadas na aba Metas.'),
-    sw('aj-bestiario', state.avisos.bestiario !== false, 'Avisar quando um nível do Bestiário ficar pronto', 'Uma vez por nível. O PokeDeck não resgata sozinho.'),
-    sw('aj-caiu', state.avisos.caiu, 'Avisar se uma conta sair do jogo', 'Se a página da conta ficar 2 min sem mostrar o jogo.'),
-    sw('aj-atalhos', state.atalhos, '⌨ Trocar de conta com Ctrl+1 a Ctrl+4', 'Na ordem das abas, com o PokeDeck na frente. No Destaque, põe a conta no lugar grande; se ela estiver numa janela solta, mostra essa janela.'),
-    '<h2 class="sec">Mapa</h2>',
-    (() => { const pct = Math.round((1 / (state.camera || 1) - 1) * 100); return `<div class="item"><div class="grow"><b>🔭 Câmera do mapa: <span id="aj-camera-txt">${pct ? pct + '% mais longe' : 'normal'}</span></b><small>Arraste, ou gire a rodinha do mouse em cima do mapa, pra afastar a câmera em todas as contas, de 0 (normal) a 100% mais longe (o dobro de mapa pra cada lado). Só muda o desenho na tela. Os nomes e as barras de vida ficam menores.</small></div><input type="range" class="range" id="aj-camera" min="0" max="100" step="5" value="${pct}"></div>`; })(),
-    sw('aj-tipos', state.tiposNoJogo !== false, '⚔ Tipos embaixo do pokémon em campo', 'Dentro do jogo: o tipo dele, de quem ele apanha (🛡) e ▲/▼ nos selvagens da caçada. A aba ⚔ Tipos continua igual.'),
-    '<h2 class="sec">Mini painel</h2>',
-    sw('aj-mini', state.mini.ativo, 'Mini painel flutuante', 'Uma janelinha por cima dos outros programas com os números das contas. Também liga e desliga no botão Mini, na lateral. Arraste pela barrinha de cima; clicar numa conta abre o PokeDeck nela.'),
-    `<div class="item"><div class="grow"><b>Transparência do fundo: <span id="aj-mini-transp-txt">${state.mini.transparencia}%</span></b><small>Os números continuam nítidos. Com o mouse em cima, o fundo fica cheio.</small></div><input type="range" class="range" id="aj-mini-transp" min="0" max="90" step="5" value="${state.mini.transparencia}"></div>`,
-    sel('aj-mini-tam', state.mini.tamanho, [['pequeno', 'Pequeno'], ['medio', 'Médio'], ['grande', 'Grande']], 'Tamanho do mini painel', 'O tamanho das letras e dos números.'),
-    `<div class="item"><div class="grow"><b>Contas no mini painel</b><small>Conta nova já entra marcada.</small></div>${chips('mini-conta', state.accounts.map((a) => [a.id, a.name, !state.mini.contasFora.includes(a.id)]))}</div>`,
-    `<div class="item"><div class="grow"><b>O que mostrar</b><small>De cada conta, além do nome.</small></div>${chips('mini-num', MINI_NUMEROS.map(([k, t]) => [k, t, state.mini.mostrar[k]]))}</div>`,
-    `<div class="item"><div class="grow"><b>Voltar pro canto da tela</b><small>Se você perdeu o mini painel de vista, ele volta pro canto de baixo, à direita.</small></div><button class="btn ghost sm" id="aj-mini-canto">Voltar</button></div>`,
-    '<h2 class="sec">Celular</h2>',
-    sw('aj-cel', state.celular.ativo, '📱 Painel no celular', `Uma página com o XP/h, as capturas${state.celular.comAvisos ? ', os avisos' : ''} e o resumo do dia das suas contas, que vira app no celular. O PokeDeck precisa estar aberto.`),
-    `<div class="item"><div class="grow"><b>Passo a passo</b><small>Senha, Windows, QR code e o ícone na tela do celular. Leva uns 3 minutos.</small></div><button class="btn sm" id="aj-cel-guia">${state.celular.temSenha ? 'Abrir' : 'Começar'}</button></div>`,
-    `<div class="item"><div class="grow"><b>Porta</b><small>${esc(textoCelular())}</small></div><input type="number" id="aj-cel-porta" min="1024" max="65535" style="width:96px" value="${state.celular.porta}"></div>`,
-    `<div class="item"><div class="grow"><b>Senha do painel</b><small id="aj-cel-senha-txt">${state.celular.temSenha ? 'Já tem uma senha. Trocar desconecta todos os aparelhos.' : 'Escolha de 6 a 64 letras ou números. O celular pede uma vez só.'}</small></div><form id="aj-cel-senha" class="row"><input type="password" autocomplete="new-password" minlength="6" maxlength="64" style="width:140px" placeholder="${state.celular.temSenha ? 'Senha nova' : 'Senha'}"><button class="btn ghost sm">Salvar</button></form></div>`,
-    sw('aj-cel-trocar', state.celular.trocar, 'Mudar coisas no jogo pelo celular', 'O que você confirma no celular vira uma ação só no jogo: ir pra outra caçada, mudar o time ou as pokébolas, pegar um prêmio, mandar pokémon ao Prof. Carvalho ou gastar um ponto da Árvore. O PokeDeck nunca faz isso sozinho.'),
-    state.celular.comAvisos ? `<div class="item"><div class="grow"><b>Avisos no celular: ${state.celular.aparelhos === 1 ? '1 aparelho' : state.celular.aparelhos + ' aparelhos'}</b><small>Shiny, tier raro e conta que saiu do jogo, com as mesmas escolhas dos avisos do Windows. Liga no próprio celular, no fim da tela Agora.</small></div></div>` : '',
-    '<h2 class="sec">Vigia</h2>',
-    sel('aj-semxp', state.vigia.semXpMin, [[0, 'Desligado'], [5, '5 min'], [10, '10 min'], [15, '15 min'], [20, '20 min'], [30, '30 min'], [60, '1 hora']], 'Avisar conta caçando sem ganhar XP', 'Quando a conta está logada num local de caçada, mas o XP não sobe há esse tempo.'),
-    sw('aj-recon', state.vigia.reconectar, 'Voltar pro jogo sozinho quando a conexão cair', 'O jogo cai para a página inicial; o PokeDeck clica em "Jogar grátis" e depois em "Continuar". Ele nunca digita senha: se o login vencer, só avisa.'),
-    sw('aj-trava', state.vigia.reabrirTravada, 'Reabrir sozinho a conta que travar', 'Se a página parar de responder por 2 min ou fechar sozinha, o PokeDeck abre de novo (no máximo uma vez a cada 5 min).'),
-    sw('aj-travou', state.avisos.travou, 'Avisar quando reabrir uma conta', 'Uma notificação dizendo qual conta foi reaberta e por quê.'),
-    '<h2 class="sec">Economia</h2>',
-    sw('aj-otim', state.accounts.length > 0 && state.accounts.every((a) => a.otim), '🍃 Otimização em todas as contas', 'O jogo inteiro na tela, com o mínimo de memória: sem sombras, clima, dia e noite nem animações, a 30 quadros por segundo, e sem carregar os sons das contas mudas. Ligar ou desligar recarrega as contas, uma por vez. Dá pra usar junto com a 🔋 e também ligar só numa conta, pelo botão 🍃.'),
-    sw('aj-fsom', state.economia.fundoSemSom, 'Contas no fundo sem som', 'Só toca o som da conta que está na tela. As outras continuam caçando.'),
-    sw('aj-ecofundo', state.economia.ecoFundo, '🔋 Economia de energia nas contas no fundo', 'As contas que não estão na tela ficam só com Equipe, Esta Sessão e a caçada, sem o mapa. A caçada continua normal. Em cada conta também dá pra ligar pelo botão 🔋.'),
-    sel('aj-ecotam', state.economia.tamanho || 'medio', [['pequeno', 'Pequeno'], ['medio', 'Médio'], ['grande', 'Grande']], '🔋 Tamanho dos painéis', 'Até que tamanho a Equipe, a Esta Sessão e a caçada crescem na conta grande ou sozinha. Nos quadros pequenos eles só ocupam o quadro.'),
-    sw('aj-fanim', state.economia.fundoSemAnimacao, 'Contas no fundo sem animações', 'Desliga as animações das páginas que não estão na tela, para gastar menos o PC.'),
-    sel('aj-mb', state.economia.otimizarMb, [[0, 'Desligado'], [900, '900 MB'], [1200, '1,2 GB'], [1500, '1,5 GB'], [2000, '2 GB']], '🧹 Limpar a memória da conta que passar de', `Limpa o cache e recarrega a conta, uma por vez. O login continua e ela volta a caçar sozinha (e com a 🔋, se estava). Agora: ${state.accounts.map((a) => `${esc(a.name)} ${a.memMb ? fmtMem(a.memMb) : '—'}`).join(' · ')}.`),
-    sel('aj-mbh', state.economia.otimizarHoras, [[0, 'Desligado'], [1, 'A cada 1 hora'], [2, 'A cada 2 horas'], [3, 'A cada 3 horas'], [6, 'A cada 6 horas']], '🧹 Limpar também de tempos em tempos', 'Mesmo sem passar do limite. As contas são limpas uma por vez, com alguns minutos entre uma e outra, e nunca a conta que você está olhando agora.'),
-    `<div class="item"><div class="grow"><b>🧹 Limpar a memória de todas agora</b><small>Uma conta por vez; cada uma leva uns 30 segundos pra voltar a caçar.</small></div><button class="btn ghost sm" id="aj-limpar">Limpar</button></div>`,
-    '<h2 class="sec">Outros</h2>',
-    `<div class="item"><div class="grow"><b>Apagar todos os recordes</b><small>Não dá para desfazer. Exporte antes se quiser guardar.</small></div><button class="btn ghost sm" id="aj-zerar">Apagar</button></div>`,
-    '<div class="item"><div class="grow"><b>Contas excluídas</b><small>Apaga o histórico que sobrou de contas que você já removeu: diário, Wrapped, recordes, capturas e álbum.</small></div><button class="btn ghost sm" id="aj-saiu">Ver e apagar</button></div>',
-    `<div class="item"><div class="grow"><b>PokeDeck ${esc(state.versao)}</b><small>Até ${state.max} contas. Os logins ficam só neste PC.</small></div></div>`,
-    `<div class="item"><div class="grow"><b>Atualização</b><small id="aj-upd-txt">${esc(textoUpd())}</small></div><button class="btn ghost sm" id="aj-upd">Procurar atualização</button></div>`,
-  ].join('');
-  $('#aj-saiu').addEventListener('click', abrirSaiu);
-  $('#aj-upd').addEventListener('click', async () => { const ok = await window.deck.invoke('deck:update:procurar'); if (!ok) toast('A atualização automática só funciona no app instalado ou no portátil.'); else if (['baixando', 'pronta', 'disponivel'].includes(upd.fase)) { updDepois = null; renderUpd(); } });
-  const on = (id, fn) => $(id).addEventListener('change', (e) => fn(e.target.checked));
-  on('#aj-bandeja', (v) => act('deck:settings', { bandeja: v }));
-  on('#aj-pc', (v) => act('deck:settings', { iniciarComPC: v }));
-  on('#aj-nivel', (v) => act('deck:settings', { avisos: { nivel: v } }));
-  on('#aj-shiny', (v) => act('deck:settings', { avisos: { shiny: v } }));
-  // Desligado só apaga o aviso; o tier escolhido antes continua guardado.
-  $('#aj-tiervisto').addEventListener('change', (e) => act('deck:settings', { avisos: e.target.value ? { tierS: true, tierMin: e.target.value } : { tierS: false } }));
-  $('#aj-tierpego').addEventListener('change', (e) => act('deck:settings', { avisos: e.target.value ? { tierPego: true, tierMinPego: e.target.value } : { tierPego: false } }));
-  on('#aj-caiu', (v) => act('deck:settings', { avisos: { caiu: v } }));
-  on('#aj-skin', (v) => act('deck:settings', { avisos: { skin: v } }));
-  on('#aj-meta', (v) => act('deck:settings', { avisos: { meta: v } }));
-  on('#aj-bestiario', (v) => act('deck:settings', { avisos: { bestiario: v } }));
-  on('#aj-atalhos', (v) => act('deck:settings', { atalhos: v }));
-  on('#aj-tipos', (v) => act('deck:settings', { tiposNoJogo: v }));
-  const miniMudar = (m) => act('deck:settings', { mini: m });
-  on('#aj-mini', (v) => miniMudar({ ativo: v }));
-  // Ligar sem senha ainda não abre nada: o passo a passo pede a senha.
-  on('#aj-cel', async (v) => { await act('deck:settings', { celular: { ativo: v } }); if (v && !state.celular.temSenha) abrirGuiaCelular(); });
-  $('#aj-cel-guia').addEventListener('click', () => abrirGuiaCelular());
-  $('#aj-cel-porta').addEventListener('change', (e) => {
-    const p = Number(e.target.value);
-    e.target.blur();
-    if (Number.isInteger(p) && p >= 1024 && p <= 65535) act('deck:settings', { celular: { porta: p } });
-    else { toast('Escolha uma porta entre 1024 e 65535.'); renderAjustes(); }
-  });
-  on('#aj-cel-trocar', (v) => act('deck:settings', { celular: { trocar: v } }));
-  $('#aj-cel-senha').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const campo = e.target.querySelector('input'), senha = campo.value;
-    if (senha.trim().length < 6) { toast('A senha precisa ter pelo menos 6 letras ou números.'); return; }
-    campo.value = ''; campo.blur();
-    await act('deck:settings', { celular: { senha } });
-    toast('Senha do painel salva.');
-  });
-  $('#aj-mini-tam').addEventListener('change', (e) => miniMudar({ tamanho: e.target.value }));
-  let transpTimer = null;
-  $('#aj-mini-transp').addEventListener('input', (e) => {
-    const p = Number(e.target.value);
-    $('#aj-mini-transp-txt').textContent = `${p}%`;
-    clearTimeout(transpTimer); transpTimer = setTimeout(() => miniMudar({ transparencia: p }), 80);
-  });
-  document.querySelectorAll('[data-mini-conta]').forEach((c) => c.addEventListener('change', () => miniMudar({ contasFora: [...document.querySelectorAll('[data-mini-conta]')].filter((x) => !x.checked).map((x) => x.dataset.miniConta) })));
-  document.querySelectorAll('[data-mini-num]').forEach((c) => c.addEventListener('change', () => miniMudar({ mostrar: { [c.dataset.miniNum]: c.checked } })));
-  $('#aj-mini-canto').addEventListener('click', () => { window.deck.invoke('deck:mini:canto'); toast(state.mini.ativo ? 'O mini painel voltou pro canto.' : 'O mini painel está desligado; ele abre no canto quando você ligar.'); });
-  on('#aj-recon', (v) => act('deck:settings', { vigia: { reconectar: v } }));
-  on('#aj-trava', (v) => act('deck:settings', { vigia: { reabrirTravada: v } }));
-  on('#aj-travou', (v) => act('deck:settings', { avisos: { travou: v } }));
-  on('#aj-otim', (v) => act('deck:otim:todas', v));
-  on('#aj-fsom', (v) => act('deck:settings', { economia: { fundoSemSom: v } }));
-  on('#aj-ecofundo', (v) => act('deck:settings', { economia: { ecoFundo: v } }));
-  on('#aj-fanim', (v) => act('deck:settings', { economia: { fundoSemAnimacao: v } }));
-  $('#aj-semxp').addEventListener('change', (e) => act('deck:settings', { vigia: { semXpMin: Number(e.target.value) }, avisos: { semXp: Number(e.target.value) > 0 } }));
-  let camTimer = null;
-  const camMandar = (p) => act('deck:settings', { camera: 1 / (1 + p / 100) });
-  $('#aj-camera').addEventListener('input', (e) => {
-    const p = Number(e.target.value);
-    $('#aj-camera-txt').textContent = p ? `${p}% mais longe` : 'normal';
-    clearTimeout(camTimer); camTimer = setTimeout(() => camMandar(p), 150); // muda o mapa enquanto arrasta
-  });
-  $('#aj-camera').addEventListener('change', (e) => { clearTimeout(camTimer); camMandar(Number(e.target.value)); });
-  $('#aj-ecotam').addEventListener('change', (e) => act('deck:settings', { economia: { tamanho: e.target.value } }));
-  $('#aj-mb').addEventListener('change', (e) => act('deck:settings', { economia: { otimizarMb: Number(e.target.value) } }));
-  $('#aj-mbh').addEventListener('change', (e) => act('deck:settings', { economia: { otimizarHoras: Number(e.target.value) } }));
-  $('#aj-limpar').addEventListener('click', () => { act('deck:limpar:todas'); toast('Limpando a memória das contas, uma por vez...'); });
-  $('#aj-zerar').addEventListener('click', async () => {
-    const b = $('#aj-zerar');
-    if (b.dataset.conf) { recordes = await window.deck.invoke('deck:recorde:apagar', '*'); toast('Recordes apagados.'); renderAjustes(); }
-    else { b.dataset.conf = '1'; b.textContent = 'Confirmar'; setTimeout(() => { if (b.isConnected) { delete b.dataset.conf; b.textContent = 'Apagar'; } }, 4000); }
-  });
-}
 
 // ---------- Desenho ----------
 function render() {
@@ -626,7 +499,7 @@ function render() {
   if (page === 'tipos' && typeof renderTipos === 'function') renderTipos();
   if (page === 'album' && typeof renderAlbum === 'function') renderAlbum();
   if (page === 'extensoes' && typeof renderExtensoes === 'function') renderExtensoes();
-  if (page === 'ajustes' && !document.activeElement?.matches('#ajustes select, #ajustes input[type=range], #ajustes input[type=number], #ajustes input[type=password]')) renderAjustes();
+  if (page === 'ajustes') renderAjustes();
 }
 // Leituras chegam a cada 5 s: redesenha só o que mostra números (sem mexer em campo sendo editado).
 function renderVivo() {

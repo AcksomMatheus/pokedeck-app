@@ -33,39 +33,187 @@ const { ipcRenderer, webFrame } = require('electron');
       localStorage.removeItem(OTIM_ANTES);
     }
   }
-  // O jogo guarda na memória até 256 MB de folhas de sprites já abertas (384 x 384, uns 0,6 MB cada). Aqui o limite
-  // desce pra 64 MB: as que saíram são abertas de novo quando o mapa precisa. Não manda nada pro jogo.
-  function otimGancho() {
-    const FOLHA = 384 * 384 * 4, LIMITE = 64 * 1024 * 1024;
-    const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
-    const lidos = new Set();
-    (async () => {
-      for (let volta = 0; volta < 60; volta++) {
-        const urls = [...new Set(performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(location.origin) && /\.js(\?|$)/.test(u)))];
-        for (const u of urls) {
-          if (lidos.has(u)) continue;
-          let txt = ''; try { txt = await (await fetch(u, { cache: 'force-cache' })).text(); } catch { continue; }
-          lidos.add(u);
-          if (!txt.includes('evictOverBudget(){')) continue;
-          let mod; try { mod = await import(u); } catch { continue; }
-          for (const v of Object.values(mod)) {
-            const p = typeof v === 'function' && v.prototype;
-            if (!p || typeof p.evictOverBudget !== 'function') continue;
-            const original = p.evictOverBudget;
-            p.evictOverBudget = function () {
-              original.call(this);
-              if (!(this.cache instanceof Map)) return;
-              for (const k of this.cache.keys()) { if (!(this.cacheBytes > LIMITE)) break; this.cache.delete(k); this.cacheBytes -= FOLHA; }
-            };
-            return;
-          }
-        }
-        await dorme(5000);
-      }
-    })();
-  }
   const otimLigado = ipcRenderer.sendSync('game:otim') === true;
   try { otimPreferencias(otimLigado); } catch {}
+
+  // ---------- 0b) Consumo: o ritmo da página ----------
+  // Roda no mundo da página, antes do jogo. O app diz como a conta está (na tela ou não, 🔋, 🍃, muda) e aqui a página
+  // gasta só o que precisa. Nada é mandado pro jogo, e a caçada continua igual no servidor.
+  // - quadros: com um limite, os pedidos de desenho saem juntos num quadro só, e entre um e outro a página descansa;
+  // - 🔋: o mapa, que ninguém vê, para de ser desenhado. De 2 em 2 s ele dá um passo num quadro de 64 x 64, pra soltar o
+  //   que ficou na fila (é o jeito que o próprio jogo tem de rodar com a aba escondida);
+  // - figuras guardadas: o jogo guarda até 256 MB de folhas abertas; na 🍃 são 64 MB e, sem mapa na tela, 24 MB. As que
+  //   saíram são abertas de novo quando o mapa precisa;
+  // - conta muda: o som do jogo fica em espera, e as músicas (uns 15 MB cada, abertas; a maior, 40) só são abertas quando o som volta.
+  function leveGancho() {
+    const MARCA = Symbol.for('pokedeck.leve');
+    if (window[MARCA]) return;
+    const r = { visivel: true, eco: false, otim: false, fps: 0, mudo: false };
+    const leve = window[MARCA] = { r, tela: null, achar: null };
+
+    // Quadros.
+    const raf = window.requestAnimationFrame.bind(window), caf = window.cancelAnimationFrame.bind(window);
+    const fila = new Map(); // id -> função
+    let seq = 0, espera = null, pedido = 0, ultimo = 0;
+    const passo = () => (r.eco ? 1000 : r.fps > 0 ? 1000 / r.fps : 0);
+    // O limite de quadros do próprio jogo pularia quadros por cima do nosso (30 com 30 viravam 17): enquanto o nosso vale, o dele descansa.
+    let limiteDoJogo = null; // { loop, fps }
+    const acertarLimite = () => {
+      const c = window[Symbol.for('pokedeck.mapa.cena')], loop = c && c.game && c.game.loop;
+      if (limiteDoJogo && (limiteDoJogo.loop !== loop || !passo() || r.eco)) {
+        const { loop: l, fps } = limiteDoJogo; limiteDoJogo = null;
+        try { if (l.fpsLimit === 0) l.setFPSLimit(fps); } catch {}
+      }
+      if (!passo() || r.eco || !loop || typeof loop.setFPSLimit !== 'function' || !(loop.fpsLimit >= r.fps)) return;
+      try { const fps = loop.fpsLimit; loop.setFPSLimit(0); limiteDoJogo = { loop, fps }; } catch {}
+    };
+    setInterval(() => { if (passo()) acertarLimite(); }, 2000); // o mapa pode abrir (ou reabrir) depois
+    const rodar = (ts) => {
+      pedido = 0; ultimo = performance.now();
+      const agora = [...fila.values()]; fila.clear();
+      for (const cb of agora) { try { cb(ts); } catch (e) { setTimeout(() => { throw e; }); } }
+    };
+    const marcar = () => {
+      if (espera !== null || pedido || !fila.size) return;
+      const falta = passo() - (performance.now() - ultimo) - 6; // 6 ms antes, pra cair no quadro certo do monitor
+      if (falta <= 0) pedido = raf(rodar);
+      else espera = setTimeout(() => { espera = null; pedido = raf(rodar); }, falta);
+    };
+    window.requestAnimationFrame = function (cb) {
+      if (!passo() && !fila.size) return raf(cb);
+      const id = --seq; // ids negativos: não se confundem com os do navegador
+      fila.set(id, cb); marcar();
+      return id;
+    };
+    window.cancelAnimationFrame = function (id) { if (id < 0) fila.delete(id); else caf(id); };
+
+    // Acha uma peça do jogo nos arquivos que ele já carregou. Todos os pedidos usam a mesma leitura: cada arquivo tem até
+    // 2,5 MB, e ler tudo uma vez por função enchia a memória ao abrir. `tem` olha o texto; `pega` recebe o módulo e
+    // devolve true quando achou.
+    const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    const pedidos = new Set();
+    let procurando = false;
+    const procurar = async () => {
+      if (procurando) return;
+      procurando = true;
+      while (pedidos.size) {
+        const urls = [...new Set(performance.getEntriesByType('resource').map((x) => x.name).filter((u) => u.startsWith(location.origin) && /\.js(\?|$)/.test(u)))];
+        for (const u of urls) {
+          const quem = [...pedidos].filter((p) => !p.lidos.has(u));
+          if (!quem.length) continue;
+          let txt = ''; try { txt = await (await fetch(u, { cache: 'force-cache' })).text(); } catch { continue; }
+          for (const p of quem) {
+            if (!p.tem(txt)) { p.lidos.add(u); continue; }
+            try { const achou = p.pega(await import(u)); p.lidos.add(u); if (achou) pedidos.delete(p); } catch {}
+          }
+        }
+        for (const p of pedidos) if (Date.now() - p.desde > 10 * 60000) pedidos.delete(p); // o jogo mudou por dentro: desiste
+        if (pedidos.size) await dorme(5000);
+      }
+      procurando = false;
+    };
+    leve.achar = (tem, pega) => { pedidos.add({ tem, pega, lidos: new Set(), desde: Date.now() }); setTimeout(procurar, 50); };
+
+    // Figuras guardadas.
+    const FOLHA = 384 * 384 * 4, MB = 1024 * 1024, guardas = new Set();
+    const limite = () => (r.eco || !r.visivel ? 24 * MB : r.otim ? 64 * MB : Infinity);
+    const podar = (g) => {
+      if (!(g.cache instanceof Map)) return;
+      const max = limite();
+      for (const k of g.cache.keys()) { if (!(g.cacheBytes > max)) break; g.cache.delete(k); g.cacheBytes -= FOLHA; }
+    };
+    leve.achar((t) => t.includes('evictOverBudget(){'), (mod) => {
+      for (const v of Object.values(mod)) {
+        const p = typeof v === 'function' && v.prototype;
+        if (!p || typeof p.evictOverBudget !== 'function') continue;
+        const podarDoJogo = p.evictOverBudget, pegar = p.getSheetBitmap;
+        p.evictOverBudget = function () { podarDoJogo.call(this); guardas.add(this); podar(this); };
+        if (typeof pegar === 'function') p.getSheetBitmap = function () { guardas.add(this); return pegar.apply(this, arguments); };
+        return true;
+      }
+      return false;
+    });
+
+    // Som.
+    const sons = new Set(), Original = window.AudioContext;
+    const vivos = () => { const l = []; for (const w of sons) { const c = w.deref(); if (c && c.state !== 'closed') l.push(c); else sons.delete(w); } return l; };
+    let aoVoltar = []; // o que ficou esperando o som voltar
+    if (Original) {
+      const { suspend, resume, decodeAudioData } = Original.prototype;
+      leve.som = (mudo) => {
+        if (mudo) { for (const c of vivos()) if (c.state === 'running') { c.__pdParado = true; suspend.call(c).catch(() => {}); } return; }
+        for (const c of vivos()) if (c.__pdParado) { c.__pdParado = false; resume.call(c).catch(() => {}); }
+        const l = aoVoltar; aoVoltar = [];
+        for (const f of l) f();
+      };
+      window.AudioContext = class AudioContext extends Original {
+        constructor(...a) { super(...a); sons.add(new WeakRef(this)); if (r.mudo) { this.__pdParado = true; suspend.call(this).catch(() => {}); } }
+        // Sem som, "continuar" fica esperando, como o navegador já faz antes do primeiro clique na página.
+        resume() { if (!r.mudo) return resume.call(this); this.__pdParado = true; return new Promise((ok, erro) => aoVoltar.push(() => resume.call(this).then(ok, erro))); }
+        decodeAudioData(dados, ok, erro) {
+          if (!r.mudo) return decodeAudioData.call(this, dados, ok, erro);
+          return new Promise((sim, nao) => aoVoltar.push(() => decodeAudioData.call(this, dados, ok, erro).then(sim, nao)));
+        }
+      };
+    }
+
+    // 🔋: o mapa parado.
+    const PEQUENO = 64;
+    let jogo = null, relogio = null;
+    const cenaAgora = () => window[Symbol.for('pokedeck.mapa.cena')];
+    const soltar = (c) => { // o que o jogo guarda pra desenhar mais depressa e refaz sozinho
+      for (const [mapa, soma] of [['sheetPixels$', 'sheetPixelBytes'], ['cellPixels$', 'cellPixelBytes']]) if (c[mapa] instanceof Map && typeof c[soma] === 'number') { c[mapa].clear(); c[soma] = 0; }
+      if (c.parkedChunks instanceof Map && typeof c.releaseChunk === 'function') for (const [k, x] of [...c.parkedChunks]) { c.parkedChunks.delete(k); c.releaseChunk(k, x); }
+    };
+    const pararMapa = () => {
+      const c = cenaAgora(), g = c && c.game;
+      if (!g || !g.loop || !g.scale || typeof g.loop.sleep !== 'function' || typeof g.loop.tick !== 'function') return;
+      try {
+        if (jogo !== g) { jogo = g; leve.tela = null; try { soltar(c); } catch {} }
+        c.rendering = false;
+        if (g.loop.running) g.loop.sleep();
+        if (g.scale.width > PEQUENO) { leve.tela = { width: g.scale.width, height: g.scale.height }; g.scale.resize(PEQUENO, PEQUENO); }
+        g.loop.tick();
+      } catch {}
+    };
+    const voltarMapa = () => {
+      const c = cenaAgora(), g = jogo, tela = leve.tela;
+      jogo = null; leve.tela = null;
+      if (!g || !g.loop) return;
+      try { if (tela && g.scale.width <= PEQUENO) g.scale.resize(tela.width, tela.height); } catch {}
+      window.dispatchEvent(new Event('pokehunt-mapa-celular')); // o jogo confere o tamanho e o zoom de agora
+      try {
+        const p = window[Symbol.for('pokedeck.paradas')];
+        if (c && p && p.segura) p.cenas.add(c); // no meio de um print do álbum
+        else if (c) { c.rendering = true; if (c.isCanvasBackingWiped && c.isCanvasBackingWiped()) c.recoverBakedTextures(); }
+      } catch {}
+      try { g.loop.wake(true); } catch {}
+    };
+
+    document.addEventListener('pokedeck:ritmo', (e) => {
+      let n; try { n = JSON.parse(e.detail); } catch { return; }
+      const antes = { ...r };
+      Object.assign(r, { visivel: n.visivel !== false, eco: !!n.eco, otim: !!n.otim, fps: Number(n.fps) || 0, mudo: !!n.mudo });
+      acertarLimite();
+      if (r.eco !== antes.eco) {
+        clearInterval(relogio);
+        if (r.eco) { pararMapa(); relogio = setInterval(pararMapa, 2000); } else voltarMapa();
+      }
+      if (espera !== null) { clearTimeout(espera); espera = null; }
+      marcar(); // ritmo novo: quem estava na fila sai na hora certa dele
+      if (r.mudo !== antes.mudo && leve.som) leve.som(r.mudo);
+      for (const g of guardas) podar(g);
+    });
+  }
+  webFrame.executeJavaScript('(' + leveGancho.toString() + ')()').catch(() => {});
+  // O que o app disse por último. `visivel`: a conta está sendo desenhada numa janela aberta.
+  let ritmo = { visivel: true, eco: false };
+  const aoMudarRitmo = [];
+  ipcRenderer.on('deck:ritmo', (_e, r) => {
+    ritmo = r;
+    document.dispatchEvent(new CustomEvent('pokedeck:ritmo', { detail: JSON.stringify(r) }));
+    for (const f of aoMudarRitmo) { try { f(); } catch {} }
+  });
 
   // ---------- Utilitários ----------
   const fmtNum = (n) => Math.round(n).toLocaleString('pt-BR');
@@ -113,9 +261,14 @@ const { ipcRenderer, webFrame } = require('electron');
   const fmtData = (t) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
   // ---------- Leitura da tela do jogo ----------
+  // Perguntar o que está à mostra obriga a página a refazer as medidas, então a barrinha achada vale por 5 s (e, com a
+  // conta fora da tela, enquanto ela existir).
+  let chipAchado = null, chipEm = 0;
   function findChip() {
+    if (chipAchado && chipAchado.isConnected && (!ritmo.visivel || Date.now() - chipEm < 5000)) return chipAchado;
     const chips = [...document.querySelectorAll('.pm-chip-xp')];
-    return chips.find(isVisible) || chips[0] || null;
+    chipEm = Date.now();
+    return (chipAchado = (chips.length > 1 && chips.find(isVisible)) || chips[0] || null);
   }
   function lerSessao() {
     const run = document.querySelector('.pm-run');
@@ -193,7 +346,9 @@ const { ipcRenderer, webFrame } = require('electron');
   // ---------- 1) Tempo pro próximo nível ----------
   const WINDOW_MS = 15 * 60 * 1000, MIN_SPAN_MS = 60 * 1000, STORE_KEY = 'pokedeck-eta-samples';
   let samples = (() => { try { const s = JSON.parse(sessionStorage.getItem(STORE_KEY) || '[]'); return Array.isArray(s) ? s.filter((x) => Date.now() - x.t < WINDOW_MS) : []; } catch { return []; } })();
-  let badge = null;
+  let badge = null, guardadoEm = 0, medidoEm = 0;
+  const guardarAmostras = () => { guardadoEm = Date.now(); try { sessionStorage.setItem(STORE_KEY, JSON.stringify(samples)); } catch {} };
+  window.addEventListener('pagehide', guardarAmostras);
   const eta = { faltam: null, medido: null, painel: null, ms: null, aprox: false };
 
   function record(left) {
@@ -204,7 +359,7 @@ const { ipcRenderer, webFrame } = require('electron');
     if (!prev || prev.left !== left || now - prev.t > 10000) samples.push({ t: now, left });
     samples = samples.filter((s) => now - s.t < WINDOW_MS);
     if (samples.length > 400) samples.splice(1, samples.length - 400);
-    try { sessionStorage.setItem(STORE_KEY, JSON.stringify(samples)); } catch {}
+    if (now - guardadoEm > 15000) guardarAmostras();
   }
   function measuredRate() {
     if (samples.length < 2) return null;
@@ -215,6 +370,9 @@ const { ipcRenderer, webFrame } = require('electron');
   }
   function ensureBadge(chip) {
     if (!badge) { badge = document.createElement('span'); badge.className = 'phx-eta'; }
+    // O lugar dela é medido de novo a cada 5 s, ou na hora se o jogo redesenhou a barra. Fora da tela, nem isso.
+    if (badge.isConnected && (!ritmo.visivel || Date.now() - medidoEm < 5000)) return badge;
+    medidoEm = Date.now();
     const hostEl = chip.closest('.header-character') || chip.closest('.header-character-id');
     const name = hostEl && hostEl.querySelector('.header-character-name');
     if (hostEl && name && isVisible(name)) {
@@ -464,8 +622,8 @@ const { ipcRenderer, webFrame } = require('electron');
   }
   function vigiarShiny() {
     olharCartoes();
-    const nick = lerTreinador(findChip()).nick;
-    for (const t of linhasNovasDoChat()) {
+    const novas = linhasNovasDoChat(), nick = novas.length ? lerTreinador(findChip()).nick : null;
+    for (const t of novas) {
       if (!nick) continue;
       let achou = false;
       for (const re of RE_CHAT) {
@@ -495,7 +653,7 @@ const { ipcRenderer, webFrame } = require('electron');
   // e, embaixo, Equipe e Esta Sessão lado a lado (quadro largo) ou uma embaixo da outra (quadro alto e estreito).
   function encaixarEco() {
     const html = document.documentElement;
-    if (!html.classList.contains('phx-eco')) return;
+    if (!ritmo.visivel || !html.classList.contains('phx-eco')) return;
     const caca = document.querySelector('.pm-now'), equipe = document.querySelector('.pm-team'), sessao = document.querySelector('.pm-run');
     const cab = document.querySelector('.header-character');
     if (cab && !cab.classList.contains('phx-eco-treinador')) cab.classList.add('phx-eco-treinador');
@@ -910,7 +1068,6 @@ const { ipcRenderer, webFrame } = require('electron');
     const vistos = new Set(), especiesVistas = new Set();
     const TIERS = ['C', 'B', 'A', 'S']; // o D é o comum e nunca avisa
     let tierFn = null, ligado = false;
-    const lidos = new Set(); // arquivos do jogo já olhados: não precisa ler de novo na próxima volta
     // Pro 🍀 Medidor de Sorte: cada selvagem vencido chega como "poke-event" com kind "kill". Vai pro app de 5 em 5 s.
     let vencidos = 0;
     setInterval(() => { if (!vencidos) return; const n = vencidos; vencidos = 0; document.dispatchEvent(new CustomEvent('pokedeck:vencidos', { detail: String(n) })); }, 5000);
@@ -944,7 +1101,8 @@ const { ipcRenderer, webFrame } = require('electron');
       // sempre o treinador.
       const desvio = (eixo) => { const d = cena.eyeShift && cena.eyeShift[eixo]; return Number.isFinite(d) ? d / QUADRADO : 0; };
       const meio = (px) => px / cam.zoom / QUADRADO / 2 - 0.5;
-      return Math.abs(v.logical.x - eu.logical.x - desvio('x')) <= meio(cam.width) && Math.abs(v.logical.y - eu.logical.y - desvio('y')) <= meio(cam.height);
+      const leve = window[Symbol.for('pokedeck.leve')], tela = (leve && leve.tela) || cam; // na 🔋 o mapa fica pequeno: vale o tamanho de antes
+      return Math.abs(v.logical.x - eu.logical.x - desvio('x')) <= meio(tela.width) && Math.abs(v.logical.y - eu.logical.y - desvio('y')) <= meio(tela.height);
     };
     const raro = (c) => TIERS.includes(c.pokeTier) || c.pokeShiny === true;
     // Skin de temporada: o selvagem que já aparece vestido traz "espécie-temporada" em pokeSkin.
@@ -996,38 +1154,20 @@ const { ipcRenderer, webFrame } = require('electron');
         }
       } catch {}
     });
-    const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
-    (async () => {
-      for (let volta = 0; volta < 60; volta++) { // os arquivos do jogo podem ainda não ter carregado: tenta por ~10 min
-        const urls = [...new Set(performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(location.origin) && /\.js(\?|$)/.test(u)))];
-        let cls = null;
-        for (const u of urls) {
-          if (lidos.has(u)) continue;
-          let txt = ''; try { txt = await (await fetch(u, { cache: 'force-cache' })).text(); } catch { continue; }
-          const ehSocket = !ligado && txt.includes('resolveServerUrl') && txt.includes('messages$');
-          const ehDados = !tierFn && txt.includes('dex:1,name:"Bulbasaur"');
-          if (!ehSocket && !ehDados) { lidos.add(u); continue; }
-          try {
-            const mod = await import(u);
-            for (const v of Object.values(mod)) {
-              if (typeof v !== 'function') continue;
-              if (ehSocket && v.prototype && typeof v.prototype.resolveServerUrl === 'function' && typeof v.prototype.send === 'function') cls = v;
-              if (ehDados && /^function [\w$]+\(([\w$]+)\)\{return \1\?\.iv\?[\w$]+\(\1\)\.tier:null\}$/.test(String(v))) tierFn = v;
-            }
-            lidos.add(u);
-          } catch {}
-          if ((cls || ligado) && tierFn) break;
-        }
-        if (cls && !ligado) {
-          ligado = true;
-          // A instância é pega na próxima mensagem que o jogo manda (o ping, a cada 5 s); o send original volta na hora.
-          const original = cls.prototype.send;
-          cls.prototype.send = function () { cls.prototype.send = original; escutar(this); return original.apply(this, arguments); };
-        }
-        if (ligado && tierFn) return;
-        await dorme(10000);
-      }
-    })();
+    const achar = window[Symbol.for('pokedeck.leve')].achar;
+    achar((t) => t.includes('resolveServerUrl') && t.includes('messages$'), (mod) => {
+      const cls = Object.values(mod).find((v) => typeof v === 'function' && v.prototype && typeof v.prototype.resolveServerUrl === 'function' && typeof v.prototype.send === 'function');
+      if (!cls || ligado) return ligado;
+      ligado = true;
+      // A instância é pega na próxima mensagem que o jogo manda (o ping, a cada 5 s); o send original volta na hora.
+      const original = cls.prototype.send;
+      cls.prototype.send = function () { cls.prototype.send = original; escutar(this); return original.apply(this, arguments); };
+      return true;
+    });
+    achar((t) => t.includes('dex:1,name:"Bulbasaur"'), (mod) => {
+      tierFn = Object.values(mod).find((v) => typeof v === 'function' && /^function [\w$]+\(([\w$]+)\)\{return \1\?\.iv\?[\w$]+\(\1\)\.tier:null\}$/.test(String(v))) || tierFn;
+      return !!tierFn;
+    });
   }
   function vigiarTier() {
     const mandar = (canal) => (e) => {
@@ -1071,22 +1211,10 @@ const { ipcRenderer, webFrame } = require('electron');
       fator = f;
       if (cls) aplicar();
     });
-    const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
-    (async () => {
-      for (let volta = 0; volta < 60 && !cls; volta++) {
-        const urls = [...new Set(performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(location.origin) && /\.js(\?|$)/.test(u)))];
-        for (const u of urls) {
-          let txt = ''; try { txt = await (await fetch(u, { cache: 'force-cache' })).text(); } catch { continue; }
-          if (!txt.includes('setViewZoom(e){this.viewZoom=e')) continue;
-          try {
-            const mod = await import(u);
-            for (const v of Object.values(mod)) if (typeof v === 'function' && v.prototype && typeof v.prototype.setViewZoom === 'function') cls = v;
-          } catch {}
-          if (cls) break;
-        }
-        if (!cls) await dorme(10000);
-      }
-      if (!cls) return;
+    const leve = window[Symbol.for('pokedeck.leve')];
+    leve.achar((t) => t.includes('setViewZoom(e){this.viewZoom=e'), (mod) => {
+      cls = Object.values(mod).find((v) => typeof v === 'function' && v.prototype && typeof v.prototype.setViewZoom === 'function') || null;
+      if (!cls) return false;
       const original = cls.prototype.setViewZoom;
       cls.prototype.setViewZoom = function (z) {
         cenas.add(this);
@@ -1095,7 +1223,8 @@ const { ipcRenderer, webFrame } = require('electron');
         return original.call(this, z * fator);
       };
       aplicar();
-    })();
+      return true;
+    });
     // Conta fora da tela não desenha quadros, mas a página não fica "escondida" (o PokeDeck desliga isso pra caçada não
     // parar). Aí o jogo segue criando golpes, números e bolas que não andam, e tudo aparece de uma vez na volta. Aqui
     // ele é avisado que não está desenhando, do mesmo jeito que o próprio jogo faz com a aba escondida.
@@ -1104,7 +1233,7 @@ const { ipcRenderer, webFrame } = require('electron');
     const paradas = window[PARADAS] || (window[PARADAS] = { cenas: new Set(), segura: false }); // `segura`: durante o print do álbum (foto.js)
     (function quadro() {
       ultimoQuadro = performance.now();
-      if (!paradas.segura) for (const c of paradas.cenas) {
+      if (!paradas.segura && !leve.r.eco) for (const c of paradas.cenas) { // com a 🔋 o mapa fica parado de propósito
         paradas.cenas.delete(c);
         try { c.rendering = true; if (c.isCanvasBackingWiped && c.isCanvasBackingWiped()) c.recoverBakedTextures(); } catch {}
       }
@@ -1112,7 +1241,7 @@ const { ipcRenderer, webFrame } = require('electron');
     })();
     setInterval(() => {
       const c = window[Symbol.for('pokedeck.mapa.cena')];
-      if (!c || c.rendering !== true || performance.now() - ultimoQuadro < 800) return;
+      if (leve.r.eco || !c || c.rendering !== true || performance.now() - ultimoQuadro < 800) return;
       paradas.cenas.add(c);
       try { c.rendering = false; c.pendingFloats.clear(); } catch {}
     }, 200);
@@ -1182,10 +1311,10 @@ const { ipcRenderer, webFrame } = require('electron');
   // quando muda o pokémon em campo ou aparece uma espécie nova. Assim ele não pisca.
   // O próprio jogo já mostra "Contra" (em quem cada pokémon bate forte), então aqui fica só o que ele não mostra:
   // o tipo, de quem o pokémon apanha e ▲/▼ nos selvagens da caçada.
+  function tpLocal() { const local = localAtual(); if (local && local !== tp.local) { tp.local = local; tp.selvagens.clear(); } } // caçada nova: selvagens novos
   function mostrarTipos() {
     if (!tp.dados) return;
-    const local = localAtual();
-    if (local && local !== tp.local) { tp.local = local; tp.selvagens.clear(); }
+    tpLocal();
     const head = document.querySelector('.poke-field-head');
     const poke = tp.ligado && head ? pokemonEmCampo() : null;
     const esp = poke && tpEspecie(poke.nome);
@@ -1231,13 +1360,13 @@ const { ipcRenderer, webFrame } = require('electron');
     });
     const lerGolpes = async () => { if (!tp.ligado || !localAtual()) return; const g = await ipcRenderer.invoke('game:golpes').catch(() => null); tp.golpes = g && g.ok ? g : null; };
     setInterval(lerGolpes, 20000); setTimeout(lerGolpes, 8000);
-    setInterval(() => { try { mostrarTipos(); } catch {} }, 2000); // o MutationObserver também chama
   }
 
   // ---------- 3) Leitura para o app ----------
   function enviarLeitura() {
     const chip = findChip(), tr = lerTreinador(chip), sessao = lerSessao(), poke = pokemonEmCampo(), local = localAtual();
     const pct = chip ? parseInt(chip.getAttribute('aria-valuenow') || '', 10) : NaN; // quanto do nível já foi, em %
+    if (tp.dados) tpLocal();
     ipcRenderer.send('game:leitura', {
       logado: !!chip,
       nick: tr.nick, nivel: tr.nivel, retrato: tr.retrato, ...lerSkin(), tipoDia: lerTipoDia(),
@@ -1250,24 +1379,41 @@ const { ipcRenderer, webFrame } = require('electron');
 
   // ---------- Laços ----------
   function iniciar() {
-    let agendado = false;
+    // O que o PokeDeck põe nos painéis do jogo. O jogo redesenha os painéis várias vezes por segundo: se levou um bloco
+    // nosso junto, ele volta na hora (antes de a tela ser desenhada, sem piscar); se não, basta conferir 4 vezes por segundo.
+    // Com a conta fora da tela ninguém vê os blocos, então eles esperam ela voltar.
+    let agendado = false, desenhadoEm = 0, depois = null;
+    const tentar = (f) => { try { f(); } catch {} };
+    const desenhar = () => {
+      clearTimeout(depois); depois = null; desenhadoEm = Date.now();
+      if (!ritmo.visivel) return;
+      if (carregado) { tentar(mostrarNaSessao); tentar(mostrarNosCartoes); }
+      tentar(mostrarExtras); tentar(mostrarTipos);
+      noLugar = [...document.querySelectorAll('.phx-extra, .phx-rec-run, .phx-tipos')];
+    };
+    let noLugar = [];
     new MutationObserver(() => {
-      if (!carregado || agendado) return;
+      if (!carregado || agendado || !ritmo.visivel) return;
+      if (Date.now() - desenhadoEm < 250 && noLugar.every((el) => el.isConnected)) { if (!depois) depois = setTimeout(desenhar, 250); return; }
       agendado = true;
-      queueMicrotask(() => { agendado = false; mostrarNaSessao(); mostrarNosCartoes(); try { mostrarExtras(); } catch {} try { mostrarTipos(); } catch {} });
+      queueMicrotask(() => { agendado = false; desenhar(); });
     }).observe(document.documentElement, { childList: true, subtree: true });
-    setInterval(() => { try { tickEta(); } catch {} }, 1000);
-    setInterval(() => { try { vigiarShiny(); } catch {} }, 1000);
-    setInterval(() => { try { mostrarExtras(); } catch {} }, 2000);
-    setInterval(() => { try { vigiarDesafio(); } catch {} }, 1000);
-    setInterval(() => { voltarProJogo().catch(() => {}); }, 2000);
-    setInterval(() => { if (!carregado) return; try { registrar(); mostrarNosCartoes(); mostrarNaSessao(); } catch {} }, 2000);
-    setInterval(() => { try { enviarLeitura(); } catch {} }, 5000);
-    setInterval(() => { try { encaixarEco(); } catch {} }, 1000);
+    aoMudarRitmo.push(() => { if (ritmo.visivel) { medidoEm = 0; tentar(tickEta); desenhar(); tentar(encaixarEco); } });
+    // Um relógio só pra tudo. Fora da tela, o que só serve pros números do app anda de 5 em 5 s, junto com a leitura.
+    let volta = 0;
+    setInterval(() => {
+      const n = ++volta, tela = ritmo.visivel;
+      tentar(vigiarShiny);
+      tentar(vigiarDesafio);
+      if (tela || n % 5 === 0) tentar(tickEta);
+      if (tela) tentar(encaixarEco);
+      if (tela ? n % 2 === 0 : n % 5 === 0) { voltarProJogo().catch(() => {}); if (carregado) tentar(registrar); }
+      if (tela && n % 2 === 0) desenhar();
+      if (n % 5 === 0) tentar(enviarLeitura);
+    }, 1000);
     setTimeout(() => { try { enviarLeitura(); } catch {} }, 1500);
     setTimeout(() => { try { vigiarTier(); } catch {} }, 3000);
     setTimeout(() => { iniciarCamera().catch(() => {}); }, 3000);
-    if (otimLigado) setTimeout(() => { webFrame.executeJavaScript('(' + otimGancho.toString() + ')()').catch(() => {}); }, 1000);
     setTimeout(() => { iniciarTipos().catch(() => {}); }, 2000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar, { once: true });
