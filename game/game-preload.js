@@ -905,6 +905,8 @@ const { ipcRenderer, webFrame } = require('electron');
     setInterval(() => { if (!vencidos) return; const n = vencidos; vencidos = 0; document.dispatchEvent(new CustomEvent('pokedeck:vencidos', { detail: String(n) })); }, 5000);
     const pego = (ev) => {
       if (ev.kind === 'kill') { vencidos++; return; }
+      // A skin que cai de um selvagem vencido por esta conta (as dos outros chegam como "skin-world").
+      if (ev.kind === 'skin-loot' && deSkin(ev.skin)) { document.dispatchEvent(new CustomEvent('pokedeck:skin', { detail: JSON.stringify({ skin: ev.skin, caiu: true }) })); return; }
       if (ev.kind !== 'throw' || ev.caught !== true) return;
       let tier = null;
       try { if (ev.iv && tierFn) tier = tierFn(ev); } catch {}
@@ -933,11 +935,16 @@ const { ipcRenderer, webFrame } = require('electron');
       const meio = (px) => px / cam.zoom / QUADRADO / 2 - 0.5;
       return Math.abs(v.logical.x - eu.logical.x - desvio('x')) <= meio(cam.width) && Math.abs(v.logical.y - eu.logical.y - desvio('y')) <= meio(cam.height);
     };
+    const raro = (c) => TIERS.includes(c.pokeTier) || c.pokeShiny === true;
+    // Skin de temporada: o selvagem que já aparece vestido traz "espécie-temporada" em pokeSkin.
+    const deSkin = (x) => typeof x === 'string' && /^[\w-]{3,64}$/.test(x);
     const avisarVisto = (c) => {
       esperando.delete(c.id);
       vistos.add(c.id);
       if (vistos.size > 2000) vistos.delete(vistos.values().next().value);
-      document.dispatchEvent(new CustomEvent('pokedeck:tierVisto', { detail: JSON.stringify({ id: c.id, tier: c.pokeTier, nome: String(c.name || ''), nivel: Number.isFinite(c.level) ? c.level : null, shiny: c.pokeShiny === true }) }));
+      const d = { id: c.id, tier: c.pokeTier, nome: String(c.name || ''), nivel: Number.isFinite(c.level) ? c.level : null, shiny: c.pokeShiny === true };
+      if (raro(c)) document.dispatchEvent(new CustomEvent('pokedeck:tierVisto', { detail: JSON.stringify(d) }));
+      if (deSkin(c.pokeSkin)) document.dispatchEvent(new CustomEvent('pokedeck:skin', { detail: JSON.stringify({ ...d, skin: c.pokeSkin }) }));
     };
     setInterval(() => {
       for (const { c, em } of [...esperando.values()]) {
@@ -957,7 +964,7 @@ const { ipcRenderer, webFrame } = require('electron');
         const sp = [c.species, c.speciesId, c.pokeSpecies, c.sp, c.pokeId].find((x) => typeof x === 'string') || '';
         document.dispatchEvent(new CustomEvent('pokedeck:selvagem', { detail: JSON.stringify({ nome: String(c.name || ''), sp }) }));
       }
-      if ((!TIERS.includes(c.pokeTier) && c.pokeShiny !== true) || vistos.has(c.id) || deTreinador(c)) return; // shiny vai em qualquer tier, pro álbum; o app não avisa os de tier baixo
+      if ((!raro(c) && !deSkin(c.pokeSkin)) || vistos.has(c.id) || deTreinador(c)) return; // shiny vai em qualquer tier, pro álbum; o app não avisa os de tier baixo
       esperando.set(c.id, { c, em: esperando.has(c.id) ? esperando.get(c.id).em : Date.now() });
     };
     const escutar = (o) => o.messages$.subscribe((m) => {
@@ -1018,6 +1025,10 @@ const { ipcRenderer, webFrame } = require('electron');
     };
     document.addEventListener('pokedeck:tierVisto', mandar('game:tierVisto'));
     document.addEventListener('pokedeck:tierPego', mandar('game:tierPego'));
+    document.addEventListener('pokedeck:skin', (e) => {
+      let d; try { d = JSON.parse(e.detail); } catch { return; }
+      ipcRenderer.send('game:skin', { bicho: d.id, skin: String(d.skin || '').slice(0, 64), caiu: d.caiu === true, nivel: d.nivel, local: localAtual() });
+    });
     document.addEventListener('pokedeck:vencidos', (e) => ipcRenderer.send('game:vencidos', { n: Number(e.detail), local: localAtual() }));
     document.addEventListener('pokedeck:captura', (e) => {
       let d; try { d = JSON.parse(e.detail); } catch { return; }
@@ -1131,7 +1142,8 @@ const { ipcRenderer, webFrame } = require('electron');
     for (const [k, v] of tp.porNome) if (n.startsWith(k) && k.length >= 4) return v; // "Pikachu Lv 12", apelidos com sufixo
     return null;
   }
-  const tpMult = (atk, defs) => defs.reduce((m, d) => m * (tp.dados.tabela[atk][d] ?? 1), 1);
+  // Na caçada o jogo limita: no máximo 2x e no mínimo ½x, sem 4x e sem imunidade. A tabela cheia só vale em ginásio.
+  const tpMult = (atk, defs) => { const n = defs.reduce((m, d) => m * (tp.dados.tabela[atk][d] ?? 1), 1); return n > 1 ? 2 : n < 1 ? 0.5 : 1; };
   const tpInfo = (id) => tp.dados.tipos.find((t) => t.id === id);
   function tpAnalise(meus) {
     const ordem = tp.dados.tipos.map((t) => t.id);
@@ -1139,13 +1151,15 @@ const { ipcRenderer, webFrame } = require('electron');
     const apanha = ordem.map((t) => [t, tpMult(t, meus)]).filter(([, m]) => m >= 2).sort((a, b) => b[1] - a[1]);
     return { forte, apanha };
   }
-  function tpConfronto(meus, deles) {
-    const ataque = Math.max(...meus.map((m) => tpMult(m, deles)));
+  function tpConfronto(meus, deles, sp) {
+    // Os golpes de verdade de quem está em campo (do app). Sem eles, vale o tipo do pokémon.
+    const g = tp.golpes && tp.golpes.sp === sp && tp.golpes.contra[deles.join()];
+    const ataque = g ? g.vezes : Math.max(...meus.map((m) => tpMult(m, deles)));
     const defesa = Math.max(...deles.map((d) => tpMult(d, meus)));
-    if (ataque >= 2 && defesa < 2) return { s: 'up', txt: '▲', dica: `vantagem: você bate ${ataque}x e ele bate no máximo ${defesa}x` };
+    if (ataque >= 2 && defesa < 2) return { s: 'up', txt: '▲', dica: `vantagem: ${g ? `${g.golpe} bate` : 'você bate'} ${ataque}x e ele bate no máximo ${defesa}x` };
     if (defesa >= 2 && ataque < 2) return { s: 'down', txt: '▼', dica: `desvantagem: ele bate ${defesa}x e você só ${ataque}x` };
-    if (ataque < 1 && defesa <= 1) return { s: 'down', txt: '▼', dica: `seu golpe do tipo só dá ${ataque}x nele` };
-    if (ataque >= 2 && defesa >= 2) return { s: 'eq', txt: '⇄', dica: `troca: os dois batem 2x ou mais` };
+    if (ataque < 1 && defesa <= 1) return { s: 'down', txt: '▼', dica: `seus golpes só dão ½x nele` };
+    if (ataque >= 2 && defesa >= 2) return { s: 'eq', txt: '⇄', dica: `troca: os dois batem 2x` };
     return { s: 'eq', txt: '●', dica: `neutro: você bate ${ataque}x e ele ${defesa}x` };
   }
   const tpPill = (id, extra = '') => { const t = tpInfo(id); return t ? `<span class="phx-tp" style="--c:${t.cor}" title="${t.nome}">${t.icone} ${t.nome}${extra}</span>` : ''; };
@@ -1170,7 +1184,7 @@ const { ipcRenderer, webFrame } = require('electron');
       return;
     }
     if (!tp.box) { tp.box = document.createElement('div'); tp.box.className = 'phx-tipos'; }
-    const caca = tpSelvagens().map((x) => ({ ...x, c: tpConfronto(esp.tipos, x.tipos) })).filter((x) => x.c.s !== 'eq');
+    const caca = tpSelvagens().map((x) => ({ ...x, c: tpConfronto(esp.tipos, x.tipos, esp.id) })).filter((x) => x.c.s !== 'eq');
     const sig = esp.id + '|' + caca.map((x) => x.nome + x.c.s).sort().join(',');
     if (sig !== tp.sig) {
       tp.sig = sig;
@@ -1178,7 +1192,7 @@ const { ipcRenderer, webFrame } = require('electron');
       const up = caca.filter((x) => x.c.s === 'up'), down = caca.filter((x) => x.c.s === 'down');
       const sv = (x) => `<span class="phx-t-s ${x.c.s}" title="${x.nome}: ${x.tipos.map((t) => tpInfo(t).nome).join('/')} · ${x.c.dica}">${x.c.txt} ${x.nome}</span>`;
       tp.box.innerHTML = `
-        <div class="phx-t-l">${esp.tipos.map((t) => tpPill(t)).join('')}<span class="phx-t-r" title="Golpes desses tipos dão 2x (ou 4x) no seu pokémon">🛡</span>${apanha.map(([t, m]) => tpPill(t, m >= 4 ? ' 4x' : '')).join('')}</div>
+        <div class="phx-t-l">${esp.tipos.map((t) => tpPill(t)).join('')}<span class="phx-t-r" title="Golpes desses tipos dão 2x no seu pokémon na caçada">🛡</span>${apanha.map(([t]) => tpPill(t)).join('')}</div>
         ${caca.length ? `<div class="phx-t-l phx-t-caca" title="Selvagens desta caçada em que o seu pokémon leva vantagem (▲) ou desvantagem (▼)">${[...up, ...down].slice(0, 6).map(sv).join('')}${caca.length > 6 ? `<i>+${caca.length - 6}</i>` : ''}</div>` : ''}`;
     }
     if (tp.box.previousElementSibling !== head) head.insertAdjacentElement('afterend', tp.box);
@@ -1204,6 +1218,8 @@ const { ipcRenderer, webFrame } = require('electron');
       tp.selvagens.set(esp.id, x);
       if (tp.selvagens.size > 40) tp.selvagens.delete([...tp.selvagens.entries()].sort((a, b) => a[1].n - b[1].n)[0][0]); // fica com as mais comuns
     });
+    const lerGolpes = async () => { if (!tp.ligado || !localAtual()) return; const g = await ipcRenderer.invoke('game:golpes').catch(() => null); tp.golpes = g && g.ok ? g : null; };
+    setInterval(lerGolpes, 20000); setTimeout(lerGolpes, 8000);
     setInterval(() => { try { mostrarTipos(); } catch {} }, 2000); // o MutationObserver também chama
   }
 

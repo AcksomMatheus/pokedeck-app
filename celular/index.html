@@ -22,6 +22,7 @@
 <link rel="stylesheet" href="/venda.css">
 <link rel="stylesheet" href="/sorte.css">
 <link rel="stylesheet" href="/regras.css">
+<link rel="stylesheet" href="/caca.css">
 </head>
 <body>
 <div id="abrindo" role="status" aria-label="Abrindo o PokeDeck"><i class="bola"></i></div>
@@ -38,7 +39,7 @@
   <header><h1 id="titulo">Agora</h1><span id="vivo" role="status"></span></header>
   <main>
     <section id="p-agora"><button id="dia" aria-haspopup="dialog"><span class="dia-t"><small>XP de hoje</small><b id="dia-xp"></b></span><span id="dia-n"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg><span id="desfile" aria-hidden="true"></span></button><div id="premios"></div><div id="tipo-dia" hidden></div><div id="contas"></div><div id="metas"></div><div id="avisos" hidden><img class="px" src="https://pokehunt.com.br/assets/pokemon/gba/items/soothe_bell.png" alt=""><h2>Avisos neste celular</h2><p id="avisos-txt"></p><button class="btn fraco" id="avisos-btn"></button></div></section>
-    <section id="p-cacadas" hidden></section>
+    <section id="p-cacadas" hidden><div id="cc-entrada" class="cc"></div><div id="locais"></div></section>
     <section id="p-capturas" hidden>
       <div class="filtros">
         <select id="c-conta" aria-label="Conta"></select>
@@ -112,6 +113,10 @@
   <div id="rg-rola"><p id="rg-msg" role="status"></p><div id="rg-corpo"></div></div>
   <div id="rg-pe" hidden></div>
 </dialog>
+<dialog id="caca" tabindex="-1" aria-labelledby="ca-titulo">
+  <div class="r-topo"><h2 id="ca-titulo">Caçadas</h2><select id="ca-conta" aria-label="Conta"></select><button class="fechar" id="ca-fechar">Fechar</button></div>
+  <div id="ca-rola"><div id="ca-corpo" class="cc"></div></div>
+</dialog>
 <dialog id="skin" tabindex="-1" aria-label="Skin em uso"></dialog>
 <script src="/ficha.js"></script>
 <script src="/sorte.js"></script>
@@ -123,5 +128,7 @@
 <script src="/bestiario.js"></script>
 <script src="/venda.js"></script>
 <script src="/regras.js"></script>
+<script src="/caca.js"></script>
+<script src="/cacadas.js"></script>
 </body>
 </html>

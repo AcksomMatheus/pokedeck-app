@@ -33,6 +33,9 @@ const ESTATICOS = {
   '/bestiario.css': ['bestiario.css', 'text/css; charset=utf-8'],
   '/sorte.js': ['sorte.js', 'text/javascript; charset=utf-8'],
   '/sorte.css': ['sorte.css', 'text/css; charset=utf-8'],
+  '/caca.js': ['caca.js', 'text/javascript; charset=utf-8'],
+  '/cacadas.js': ['cacadas.js', 'text/javascript; charset=utf-8'],
+  '/caca.css': ['caca.css', 'text/css; charset=utf-8'],
   '/venda.js': ['venda.js', 'text/javascript; charset=utf-8'],
   '/venda.css': ['venda.css', 'text/css; charset=utf-8'],
   '/regras.js': ['regras.js', 'text/javascript; charset=utf-8'],
@@ -295,6 +298,8 @@ function criarCelular(d) {
         const pedido = extraOk(c);
         return pedido ? responder(res, 200, await d.extras(String(c.conta || '').slice(0, 20), pedido)) : responder(res, 400, { erro: 'Pedido inválido.' });
       }
+      // A tela Caçadas (planejador, lista, skins, IV e fusão): só leitura.
+      if (rota === '/api/caca') return ['tela', 'uma', 'pokemon', 'um'].includes(c.op) ? responder(res, 200, await d.caca({ op: c.op, conta: c.conta, id: c.id, u: c.u, novo: c.novo === true })) : responder(res, 400, { erro: 'Pedido inválido.' });
       // Bestiário: ler, criar meta (só no PokeDeck) e resgatar um nível, que gasta PokeGold e por isso obedece ao Ajuste.
       if (rota.startsWith('/api/bestiario')) {
         const id = String(c.conta || '').slice(0, 20), sp = /^[a-z0-9_]{1,40}$/.test(c.sp) ? c.sp : '', num = (n) => Number.isSafeInteger(n) && n >= 0;

@@ -495,6 +495,7 @@ function renderAjustes() {
     sw('aj-shiny', state.avisos.shiny, 'Avisar quando capturar um shiny', 'Só os shinys que as suas contas pegam, não os que outras pessoas do servidor pegam.'),
     sel('aj-tiervisto', state.avisos.tierS === false ? '' : state.avisos.tierMin || 'A', OPCOES_TIER, '★ Avisar quando aparecer', 'Notificação do Windows com som quando um selvagem desse tier entra na tela da caçada de uma das suas contas. No jogo o S é 1 em 4.096, o A 1 em 256, o B 1 em 16 e o C 1 em 4: com B ou C o aviso toca muito.'),
     sel('aj-tierpego', state.avisos.tierPego === false ? '' : state.avisos.tierMinPego || 'A', OPCOES_TIER, '★ Avisar quando capturar', 'Notificação do Windows com som quando uma das suas contas captura um pokémon desse tier. A escolha é separada da de cima.'),
+    sw('aj-skin', state.avisos.skin !== false, '🎁 Avisar quando aparecer uma skin', 'Quando um selvagem com skin de temporada entra na tela da caçada de uma das suas contas, ou quando a skin cai pra ela.'),
     sw('aj-meta', state.avisos.meta !== false, 'Avisar quando cumprir uma meta', 'As metas são criadas na aba Metas.'),
     sw('aj-bestiario', state.avisos.bestiario !== false, 'Avisar quando um nível do Bestiário ficar pronto', 'Uma vez por nível. O PokeDeck não resgata sozinho.'),
     sw('aj-caiu', state.avisos.caiu, 'Avisar se uma conta sair do jogo', 'Se a página da conta ficar 2 min sem mostrar o jogo.'),
@@ -547,6 +548,7 @@ function renderAjustes() {
   $('#aj-tiervisto').addEventListener('change', (e) => act('deck:settings', { avisos: e.target.value ? { tierS: true, tierMin: e.target.value } : { tierS: false } }));
   $('#aj-tierpego').addEventListener('change', (e) => act('deck:settings', { avisos: e.target.value ? { tierPego: true, tierMinPego: e.target.value } : { tierPego: false } }));
   on('#aj-caiu', (v) => act('deck:settings', { avisos: { caiu: v } }));
+  on('#aj-skin', (v) => act('deck:settings', { avisos: { skin: v } }));
   on('#aj-meta', (v) => act('deck:settings', { avisos: { meta: v } }));
   on('#aj-bestiario', (v) => act('deck:settings', { avisos: { bestiario: v } }));
   on('#aj-atalhos', (v) => act('deck:settings', { atalhos: v }));
@@ -616,6 +618,7 @@ function render() {
   if (page === 'jogo') { renderTabs(); renderToolbar(); renderGrade(); requestAnimationFrame(syncView); }
   if (page === 'recordes') renderRecordes();
   if (page === 'capturas') renderCapturas();
+  if (page === 'cacadas') renderCacadas();
   if (page === 'metas') renderMetas();
   if (page === 'diario') { renderDiario(); carregarDiario(); }
   if (page === 'wrapped') { renderWrapped(); carregarDiario(); }

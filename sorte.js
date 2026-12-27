@@ -96,6 +96,8 @@ function criarSorte({ readJson, writeJson, account }) {
     if (!tinha || tinha.id !== c.id || tinha.nivel !== c.nivel) { dados.locais[local] = { id: String(c.id).slice(0, 80), nivel: c.nivel }; sujo = true; }
     for (const [conta, m] of espera) if (m.has(local)) { contarTiers(conta, m.get(local), dados.locais[local]); m.delete(local); }
   }
+  const idDoLocal = (local) => (dados.locais[local] || {}).id || null;
+  const chancesDeTier = () => ({ umEm: dados.chances.umEm, sSemana: dados.chances.sSemana, aDe: dados.chances.aDe, sDe: dados.chances.sDe });
   const quais = (s) => [s.shiny === true && 'sh', s.tier === 'A' && 'a', s.tier === 'S' && 's'].filter(Boolean);
   function visto(id, s) {
     const l = account(id) && s ? quais(s) : [];
@@ -156,6 +158,6 @@ function criarSorte({ readJson, writeJson, account }) {
     }
     salvar();
   }
-  return { vencidos, leitura, visto, captura, resumo, chances, salvar, contaSaiu, apagarDe };
+  return { vencidos, leitura, visto, captura, resumo, chances, chancesDeTier, idDoLocal, salvar, contaSaiu, apagarDe };
 }
 module.exports = { criarSorte, posicao, veredito, fatorTier, porHora, PADRAO };

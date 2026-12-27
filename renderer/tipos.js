@@ -5,10 +5,13 @@ let tpDados = null, tpPorId = new Map(), tpPorNome = new Map();
 let tpSel = null;          // { conta: id } (o pokémon em campo dessa conta) ou { esp: id } (escolhido na busca)
 let tpVista = 'mapa';      // 'mapa' (por tipo) ou 'grade' (tabela completa)
 let tpSig = '';
+let tpGolpes = {};         // conta -> { em, r }: os golpes de quem está em campo e quanto eles pegam em cada selvagem
 
 const tpNorm = (n) => chave(n).replace(/[^a-z0-9]/g, '');
 const tpInfo = (id) => tpDados.tipos.find((t) => t.id === id);
 const tpMult = (atk, defs) => defs.reduce((m, d) => m * (tpDados.tabela[atk][d] ?? 1), 1);
+// Na caçada o jogo limita: no máximo 2x e no mínimo ½x, sem 4x e sem imunidade. A tabela cheia só vale em ginásio.
+const tpNaCaca = (atk, defs) => { const n = tpMult(atk, defs); return n > 1 ? 2 : n < 1 ? 0.5 : 1; };
 const tpFmt = (m) => (m === 0.25 ? '¼' : m === 0.5 ? '½' : String(m)) + 'x';
 const tpArte = (dex) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${dex}.png`;
 const tpMini = (dex) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${dex}.png`;
@@ -46,24 +49,33 @@ function tpAtual() {
 
 function tpAnalise(meus) {
   const ordem = tpDados.tipos.map((t) => t.id);
-  const def = ordem.map((t) => [t, tpMult(t, meus)]);
+  const def = ordem.map((t) => [t, tpNaCaca(t, meus)]);
   return {
     // Por tipo do pokémon: em quem o golpe desse tipo dá 2x e em quem ele quase não pega.
-    ataque: meus.map((m) => ({ t: m, forte: ordem.filter((d) => tpDados.tabela[m][d] === 2), fraco: ordem.filter((d) => (tpDados.tabela[m][d] ?? 1) < 1).map((d) => [d, tpDados.tabela[m][d]]) })),
-    apanha: def.filter(([, m]) => m >= 2).sort((a, b) => b[1] - a[1]),
-    resiste: def.filter(([, m]) => m > 0 && m < 1).sort((a, b) => a[1] - b[1]),
-    imune: def.filter(([, m]) => m === 0),
+    ataque: meus.map((m) => ({ t: m, forte: ordem.filter((d) => tpDados.tabela[m][d] === 2), fraco: ordem.filter((d) => (tpDados.tabela[m][d] ?? 1) < 1) })),
+    apanha: def.filter(([, m]) => m > 1).map(([t]) => t),
+    resiste: def.filter(([, m]) => m < 1).map(([t]) => t),
   };
 }
-function tpConfronto(meus, deles) {
-  const ataque = Math.max(...meus.map((m) => tpMult(m, deles)));
-  const defesa = Math.max(...deles.map((d) => tpMult(d, meus)));
+// Com a conta aberta no jogo, "você bate" sai dos golpes de verdade do pokémon; na busca, do tipo dele.
+function tpConfronto(meus, deles, golpes) {
+  const g = golpes && golpes.contra[deles.join()], ataque = g ? g.vezes : Math.max(...meus.map((m) => tpNaCaca(m, deles)));
+  const defesa = Math.max(...deles.map((d) => tpNaCaca(d, meus)));
   let s = 'eq', txt = 'Neutro';
   if (ataque >= 2 && defesa < 2) { s = 'up'; txt = 'Vantagem'; }
   else if (defesa >= 2 && ataque < 2) { s = 'down'; txt = 'Desvantagem'; }
   else if (ataque < 1 && defesa <= 1) { s = 'down'; txt = 'Golpe fraco'; }
   else if (ataque >= 2 && defesa >= 2) txt = 'Troca de socos';
-  return { s, txt, ataque, defesa };
+  return { s, txt, ataque, defesa, golpe: g ? g.golpe : '' };
+}
+const tpGolpesDe = (x) => { const g = x.conta && tpGolpes[x.conta.id]; return g && g.r.ok && g.r.sp === x.esp.id ? g.r : null; };
+async function tpLerGolpes(x) {
+  if (!x.conta) return;
+  const id = x.conta.id, antes = tpGolpes[id], marca = `${x.esp.id}|${(x.selvagens || []).map((s) => s.tipos.join()).join(';')}`;
+  if (antes && antes.marca === marca && Date.now() - antes.em < 30000) return;
+  tpGolpes[id] = { em: Date.now(), marca, r: antes ? antes.r : { ok: false } };
+  const r = await window.deck.invoke('deck:golpes', id).catch(() => null);
+  if (r && r.ok) { tpGolpes[id].r = r; if (page === 'tipos') renderTipos(); }
 }
 
 function tpHero(x) {
@@ -74,7 +86,7 @@ function tpHero(x) {
   return `
     <div class="tp-hero" style="--c1:${cores[0]};--c2:${cores[1] || cores[0]}">
       <div class="tp-quem">
-        <div class="tp-arte"><img src="${esc(img)}" alt="" onerror="this.src='${tpArte(e.dex)}';this.onerror=null"></div>
+        <div class="tp-arte"><img src="${esc(img)}" alt="" data-reserva="${tpArte(e.dex)}"></div>
         <div>
           ${x.conta ? `<div class="tp-conta">${state.principal === x.conta.id ? '★ ' : ''}${esc(x.conta.name)} · em campo</div>` : '<div class="tp-conta">Escolhido na busca</div>'}
           <div class="tp-nome">${x.poke && x.poke.shiny ? '<span class="tp-shiny">✦</span>' : ''}${esc(e.nome)} <span class="dim">#${e.dex}${x.poke && x.poke.nivel ? ' · ' + esc(x.poke.nivel) : ''}</span></div>
@@ -82,10 +94,11 @@ function tpHero(x) {
         </div>
       </div>
       <div class="tp-boxes">
+        ${tpGolpesDe(x) ? box('⚡ Golpes de agora', 'Os golpes que ele tem e quanto do dano sai de cada um', tpGolpesDe(x).golpes.filter((g) => g.parte > 0).sort((p, q) => q.parte - p.parte).map((g) => `<span class="tp-golpe" style="--c:${tpInfo(g.tipo).cor}" title="${esc(tpInfo(g.tipo).nome)}">${tpInfo(g.tipo).icone} ${esc(g.nome)}<b>${g.parte}%</b></span>`).join('')) : ''}
         ${box('💥 Forte contra', 'O golpe do tipo do seu pokémon dá 2x nesses tipos', a.ataque.map((g) => g.forte.length ? `<span class="tp-via">${tpInfo(g.t).icone}</span>${g.forte.map((t) => tpPill(t)).join('')}` : '').join(a.ataque.length > 1 ? '<span class="tp-sep"></span>' : ''), 'bom')}
-        ${box('🛡 Cuidado com', 'Golpes desses tipos dão 2x (ou 4x) no seu pokémon', a.apanha.map(([t, m]) => tpPill(t, m >= 4 ? '4x' : '')).join(''), 'ruim')}
-        ${box('🧱 Aguenta bem', 'Golpes desses tipos dão ½x (ou ¼x) no seu pokémon', a.resiste.map(([t, m]) => tpPill(t, m <= 0.25 ? '¼' : '', 'leve')).join('') + a.imune.map(([t]) => tpPill(t, '0', 'leve imune')).join(''))}
-        ${box('😶 Golpe fraco em', 'O golpe do tipo do seu pokémon pega pouco (½x) ou nada (0x) nesses tipos', a.ataque.map((g) => g.fraco.length ? `<span class="tp-via">${tpInfo(g.t).icone}</span>${g.fraco.map(([t, m]) => tpPill(t, m === 0 ? '0' : '', 'leve')).join('')}` : '').join(a.ataque.length > 1 ? '<span class="tp-sep"></span>' : ''))}
+        ${box('🛡 Cuidado com', 'Na caçada, golpes desses tipos dão 2x no seu pokémon', a.apanha.map((t) => tpPill(t)).join(''), 'ruim')}
+        ${box('🧱 Aguenta bem', 'Na caçada, golpes desses tipos dão ½x no seu pokémon. Imunidade não existe nela', a.resiste.map((t) => tpPill(t, '', 'leve')).join(''))}
+        ${box('😶 Golpe fraco em', 'Na caçada, o golpe do tipo do seu pokémon dá ½x nesses tipos', a.ataque.map((g) => g.fraco.length ? `<span class="tp-via">${tpInfo(g.t).icone}</span>${g.fraco.map((t) => tpPill(t, '', 'leve')).join('')}` : '').join(a.ataque.length > 1 ? '<span class="tp-sep"></span>' : ''))}
       </div>
     </div>`;
 }
@@ -94,16 +107,15 @@ function tpCaca(x) {
   if (!x.conta) return '';
   const sel = x.selvagens || [];
   if (!sel.length) return `<h2 class="sec">🎯 Na caçada de agora${x.local ? ' · ' + esc(x.local) : ''}</h2><div class="card dim">Os selvagens aparecem aqui conforme surgem na caçada (o PokeDeck escuta a conexão do jogo). Espere um pouquinho caçando.</div>`;
-  const conf = sel.map((s) => ({ ...s, c: tpConfronto(x.esp.tipos, s.tipos) }));
+  const conf = sel.map((s) => ({ ...s, c: tpConfronto(x.esp.tipos, s.tipos, tpGolpesDe(x)) }));
   const ordem = { up: 0, eq: 1, down: 2 };
   conf.sort((a, b) => ordem[a.c.s] - ordem[b.c.s] || b.n - a.n);
   const vant = conf.filter((s) => s.c.s === 'up').length;
   // Que tipo de golpe pegaria 2x em mais selvagens daqui (pesando pelo quanto cada um aparece).
   const total = sel.reduce((t, s) => t + s.n, 0);
   const melhores = tpDados.tipos.map((t) => {
-    const n = sel.reduce((acc, s) => acc + (tpMult(t.id, s.tipos) >= 2 ? s.n : 0), 0);
-    const nada = sel.some((s) => tpMult(t.id, s.tipos) === 0);
-    return { t: t.id, pct: total ? n / total : 0, nada };
+    const n = sel.reduce((acc, s) => acc + (tpNaCaca(t.id, s.tipos) > 1 ? s.n : 0), 0);
+    return { t: t.id, pct: total ? n / total : 0 };
   }).filter((m) => m.pct > 0).sort((a, b) => b.pct - a.pct).slice(0, 4);
   const nota = !conf.length ? '' : vant === conf.length ? 'Caçada perfeita pro seu pokémon 🔥' : vant >= conf.length / 2 ? 'Boa caçada pro seu pokémon' : conf.some((s) => s.c.s === 'down') ? 'Tem selvagem aqui que bate forte nele' : 'Caçada neutra';
   return `
@@ -114,7 +126,7 @@ function tpCaca(x) {
       ${melhores.length ? `<div class="tp-melhores"><small>Melhores tipos de golpe pra esta caçada</small><div class="tp-pills">${melhores.map((m) => tpPill(m.t, Math.round(m.pct * 100) + '%')).join('')}</div></div>` : ''}
     </div>
     <div class="tp-selv">${conf.map((s) => `
-      <div class="tp-sv ${s.c.s}" title="Você bate ${tpFmt(s.c.ataque)} nele · ele bate até ${tpFmt(s.c.defesa)} em você">
+      <div class="tp-sv ${s.c.s}" title="Você bate ${tpFmt(s.c.ataque)} nele${s.c.golpe ? ` com ${esc(s.c.golpe)}` : ''} · ele bate até ${tpFmt(s.c.defesa)} em você">
         <img src="${tpMini(s.dex)}" alt="" loading="lazy">
         <div class="grow"><b>${esc(s.nome)}</b><div class="tp-pills mini">${s.tipos.map((t) => tpPill(t)).join('')}</div></div>
         <div class="tp-veredito"><span>${s.c.s === 'up' ? '▲' : s.c.s === 'down' ? '▼' : '●'} ${s.c.txt}</span><small>você ${tpFmt(s.c.ataque)} · ele ${tpFmt(s.c.defesa)}</small></div>
@@ -151,7 +163,8 @@ function tpChips() {
 async function renderTipos() {
   if (!(await tpCarregar())) { $('#tp-hero').innerHTML = '<div class="card dim">Não consegui carregar a tabela de tipos.</div>'; return; }
   const x = tpAtual();
-  const sig = [x.esp.id, x.conta && x.conta.id, x.poke && x.poke.img, x.local, (x.selvagens || []).map((s) => s.nome + s.n).join(','), tpVista, tpContas().map((c) => c.a.id + c.esp.id).join(',')].join('|');
+  tpLerGolpes(x);
+  const sig = [x.esp.id, x.conta && x.conta.id, x.poke && x.poke.img, x.local, (x.selvagens || []).map((s) => s.nome + s.n).join(','), tpVista, JSON.stringify(tpGolpesDe(x)), tpContas().map((c) => c.a.id + c.esp.id).join(',')].join('|');
   if (sig === tpSig) return;
   tpSig = sig;
   $('#tp-contas').innerHTML = tpChips();
@@ -161,6 +174,7 @@ async function renderTipos() {
   document.querySelectorAll('#tp-modo button').forEach((b) => b.classList.toggle('on', b.dataset.vista === tpVista));
 }
 
+document.addEventListener('error', (e) => { const i = e.target; if (i.tagName === 'IMG' && i.closest('.tp-arte') && i.dataset.reserva) { i.src = i.dataset.reserva; delete i.dataset.reserva; } }, true);
 $('#tp-contas').addEventListener('click', (e) => {
   const b = e.target.closest('[data-tpconta]');
   if (!b) return;

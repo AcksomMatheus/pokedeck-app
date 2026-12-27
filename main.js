@@ -18,6 +18,7 @@ const { notaDe, raridadeDe } = require('./nota');
 const { criarMetas } = require('./metas');
 const { criarBestiario } = require('./bestiario');
 const { criarSorte } = require('./sorte');
+const { criarCaca } = require('./caca');
 const { criarLimpeza } = require('./limpeza');
 const { criarMini, arrumar: arrumarMini } = require('./mini');
 const { criarCelular, arrumar: arrumarCelular, conselho } = require('./celular');
@@ -83,7 +84,7 @@ const DEFAULT_CONFIG = {
   selected: 'a1',
   bandeja: true,          // fechar a janela esconde na bandeja (o jogo continua)
   iniciarComPC: false,
-  avisos: { nivel: true, shiny: true, tierS: true, tierPego: true, tierMin: 'A', tierMinPego: 'A', caiu: true, semXp: true, travou: true, meta: true, bestiario: true }, // tierS: avisar quando aparece (nome antigo, de quando só valia o S); tierPego: quando captura; tierMin e tierMinPego: o tier mínimo de cada um
+  avisos: { nivel: true, shiny: true, tierS: true, tierPego: true, tierMin: 'A', tierMinPego: 'A', skin: true, caiu: true, semXp: true, travou: true, meta: true, bestiario: true }, // tierS: avisar quando aparece (nome antigo, de quando só valia o S); tierPego: quando captura; tierMin e tierMinPego: o tier mínimo de cada um
   principal: null,        // id da conta principal (★): fica em primeiro e abre selecionada
   grade: false,           // tela dividida entre todas as contas
   zoomGrade: 0.67,        // zoom das contas na tela dividida
@@ -294,6 +295,7 @@ function verBomDia() {
 let win = null, tray = null, quitting = false;
 let bestiario = null; // bestiario.js
 let sorte = null; // 🍀 medidor de sorte (sorte.js)
+let caca = null; // 🗺 caçadas, skins, IV e fusão (caca.js)
 let capturas = null, metas = null; // histórico de capturas (capturas.js) e metas (metas.js)
 let album = null;     // 📸 álbum de raros (album.js)
 let limpeza = null;   // 🧹 zerar capturas e apagar dados de contas que saíram (limpeza.js)
@@ -593,6 +595,15 @@ async function extrasDoCelular(id, pedido) {
   }
   return r;
 }
+// 🗺 Caçadas (caca.js): a lista, o planejador, as skins, a nota de IV e a fusão. O mesmo pedido serve pro PC e pro celular.
+async function cacadasDoDeck(p) {
+  const { op, conta, id, u, novo } = p && typeof p === 'object' ? p : {}, c = String(conta || '').slice(0, 20);
+  if (op === 'uma') return caca.uma(c, String(id || '').slice(0, 80));
+  if (op === 'pokemon') return caca.pokemon(c, novo === true);
+  if (op === 'um' && Number.isSafeInteger(u)) return caca.umPokemon(c, u);
+  return caca.tela(c, novo === true);
+}
+const golpesEmCampo = (id) => (account(id) ? caca.golpesEmCampo(id, (leituras.get(id) || {}).selvagens) : { ok: false });
 // Venda automática e evolução (game/venda.js). O resumo dos botões também é lido de minuto em minuto.
 const venda = require('./game/venda'), resumosVenda = new Map();
 async function lerVenda(id) {
@@ -1184,6 +1195,22 @@ function onTierPego(id, s) {
   setTimeout(() => notifyCelular(`★ ${a.name} capturou um Tier ${s.tier}!`, `${detalheTier(s)}${emLocal(s)}.`), 4000);
 }
 
+// Skin de temporada: um selvagem apareceu vestido ou a skin caiu de um vencido. O mesmo selvagem só avisa uma vez.
+const skinsAvisadas = new Set();
+function onSkin(id, s) {
+  const a = account(id), skin = String((s && s.skin) || '');
+  if (!a || !/^[\w-]{3,64}$/.test(skin) || config.avisos.skin === false) return;
+  if (!s.caiu) {
+    const k = `${id}|${s.bicho}`;
+    if (skinsAvisadas.has(k)) return;
+    skinsAvisadas.add(k);
+    if (skinsAvisadas.size > 500) skinsAvisadas.delete(skinsAvisadas.values().next().value);
+  }
+  const nome = caca.nomeDaSkin(skin);
+  if (s.caiu) notifyCelular(`🎁 ${a.name} ganhou uma skin!`, `Caiu a skin ${nome}${emLocal(s)}. Ela fica guardada na conta até você vestir.`);
+  else notifyCelular(`🎁 Skin rara apareceu pra ${a.name}!`, `${nome}${Number.isFinite(s.nivel) ? ` Lv ${s.nivel}` : ''} selvagem${emLocal(s)}. Capturando, a skin vem junto.`);
+}
+
 // Toda captura entra no histórico (aba Capturas) e conta pras metas.
 function onCaptura(id, s) {
   if (album) album.pego(id, s);
@@ -1321,6 +1348,7 @@ function setupIpc() {
   });
   ipcMain.on('game:vencidos', (e, m) => { const id = idOfSender(e.sender); if (id) sorte.vencidos(id, m); });
   ipcMain.handle('deck:sorte', (_e, q) => sorte.resumo(q && typeof q === 'object' ? q : {}));
+  ipcMain.on('game:skin', (e, x) => { const id = idOfSender(e.sender); if (id) onSkin(id, x); });
   ipcMain.on('game:tierVisto', (e, t) => { const id = idOfSender(e.sender); if (id) onTierVisto(id, t); });
   ipcMain.on('game:tierPego', (e, t) => { const id = idOfSender(e.sender); if (id) onTierPego(id, t); });
   ipcMain.on('game:captura', (e, c) => { const id = idOfSender(e.sender); if (id) onCaptura(id, c); });
@@ -1344,6 +1372,10 @@ function setupIpc() {
   ipcMain.handle('game:opcoes', () => ({ reconectar: !!config.vigia.reconectar, camera: config.camera || 1, tipos: config.tiposNoJogo !== false }));
   ipcMain.handle('game:tipos', () => tipos.dados());
   ipcMain.handle('deck:tipos', () => tipos.dados());
+  ipcMain.handle('deck:cacadas', (_e, p) => cacadasDoDeck(p));
+  // A aba Tipos e o bloco dentro do jogo: os golpes de quem está em campo contra os selvagens que apareceram.
+  ipcMain.handle('deck:golpes', (_e, id) => golpesEmCampo(String(id || '')));
+  ipcMain.handle('game:golpes', (e) => golpesEmCampo(idOfSender(e.sender)));
   ipcMain.on('game:reconectou', (e) => {
     const id = idOfSender(e.sender), a = account(id);
     // Logo depois de abrir o app o jogo sempre mostra o "Continuar": entrar aí não é queda, não avisa.
@@ -1456,7 +1488,7 @@ function setupIpc() {
       if ('bandeja' in s) config.bandeja = !!s.bandeja;
       if ('iniciarComPC' in s) { config.iniciarComPC = !!s.iniciarComPC; try { app.setLoginItemSettings({ openAtLogin: config.iniciarComPC, args: ['--escondido'] }); } catch {} }
       if (s.avisos && typeof s.avisos === 'object') {
-        for (const k of ['nivel', 'shiny', 'tierS', 'tierPego', 'caiu', 'semXp', 'travou', 'meta', 'bestiario']) if (k in s.avisos) config.avisos[k] = !!s.avisos[k];
+        for (const k of ['nivel', 'shiny', 'tierS', 'tierPego', 'skin', 'caiu', 'semXp', 'travou', 'meta', 'bestiario']) if (k in s.avisos) config.avisos[k] = !!s.avisos[k];
         for (const k of ['tierMin', 'tierMinPego']) if (TIERS_AVISO.includes(s.avisos[k])) config.avisos[k] = s.avisos[k];
       }
       if ('album' in s && (s.album === '' || TIERS_AVISO.includes(s.album))) config.album = s.album;
@@ -1551,6 +1583,10 @@ app.whenReady().then(() => {
   capturas = criarCapturas({ pasta: dataFile('capturas'), nomeDaEspecie, account, anotarErro });
   metas = criarMetas({ readJson, writeJson, notify, account, contas: () => config.accounts, leituras, nomeDaEspecie, avisar: () => config.avisos.meta !== false, inicial: inicialDaMeta, mudou: pushState, bestiario: (conta, sp, nivel) => bestiario.daMeta(conta, sp, nivel), avisarBest: notifyCelular });
   sorte = criarSorte({ readJson, writeJson, account });
+  caca = criarCaca({
+    pagina: (id, pedido, prazo) => pedirExtras(id, pedido, prazo, require('./game/cacadas')), account, logado: (id) => !!(leituras.get(id) || {}).logado, recordesDa, chaveLocal, idDoLocal: sorte.idDoLocal, chances: sorte.chancesDeTier,
+    buscar: (rota) => net.fetch(new URL(rota, GAME).href, { credentials: 'omit' }).then((r) => (r.ok ? r.json() : null)),
+  });
   bestiario = criarBestiario({
     sorte: sorte.leitura,
     pagina: (id, pedido, prazo) => pedirExtras(id, pedido, prazo, require('./game/bestiario')), contas: () => config.accounts, account, logado: (id) => !!(leituras.get(id) || {}).logado, metas, readJson, writeJson, nomeDaEspecie,
@@ -1574,7 +1610,7 @@ app.whenReady().then(() => {
   mini = criarMini({ BrowserWindow, screen, ipcMain, config: () => config, saveConfig, contas: contasDoMini, abrirConta: irParaConta, abrirApp: showWin, mudou: pushState, icone: fs.existsSync(ICON) ? ICON : undefined });
   celular = criarCelular({
     config: () => config, saveConfig, mudou: pushState, anotarErro, painel: painelDoCelular, bonequinho: bonequinhoDaConta, resumo: resumoDoCelular, cacadas: cacadasDoCelular,
-    capturas: capturas.buscar, sorte: sorte.resumo, ficha: fichaDaCaptura, quantas: (conta) => capturas.quantas({ conta }), zerar: zerarCapturas, readJson, writeJson, notify, rotas: rotasDoCelular, trocar: trocarPeloCelular, time: timeDoCelular, nota: notaDe, principal: mudarPrincipal, mudarTime, bolas: bolasDoCelular, mudarBolas, extras: extrasDoCelular, bestiario: bestiario.tudo, bestiarioPegar: bestiario.pegar, bestiarioMeta: async (d) => { const r = await metas.criar({ ...d, tipo: 'bestiario' }); if (r.ok) pushState(); return r; }, venda: vendaDoCelular, regras: regrasDoCelular, soEmCasa: true,
+    capturas: capturas.buscar, sorte: sorte.resumo, ficha: fichaDaCaptura, quantas: (conta) => capturas.quantas({ conta }), zerar: zerarCapturas, readJson, writeJson, notify, rotas: rotasDoCelular, trocar: trocarPeloCelular, time: timeDoCelular, nota: notaDe, principal: mudarPrincipal, mudarTime, bolas: bolasDoCelular, mudarBolas, extras: extrasDoCelular, caca: cacadasDoDeck, bestiario: bestiario.tudo, bestiarioPegar: bestiario.pegar, bestiarioMeta: async (d) => { const r = await metas.criar({ ...d, tipo: 'bestiario' }); if (r.ok) pushState(); return r; }, venda: vendaDoCelular, regras: regrasDoCelular, soEmCasa: true,
   });
   createWindow();
   celular.aplicar();
@@ -1596,6 +1632,7 @@ app.whenReady().then(() => {
   // As chances de Tier A e S que o jogo publica (sem login). Se não vier, valem as últimas guardadas.
   const lerChances = () => net.fetch(new URL('/api/porta/captura', GAME).href, { credentials: 'omit' }).then((r) => (r.ok ? r.json() : null)).then((d) => sorte.chances(d)).catch(() => {});
   setInterval(lerChances, 6 * 3600000); setTimeout(lerChances, 8000);
+  setInterval(() => caca.atualizar(), 6 * 3600000); setTimeout(() => caca.atualizar(), 12000);
   setTimeout(() => capturas.podar(), 90000);
   setInterval(() => { try { vigiarPaginas(); } catch {} }, 30000);
   setInterval(() => { try { medirMemoria(); } catch {} }, 60000);

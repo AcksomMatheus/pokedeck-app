@@ -228,7 +228,7 @@ function desenharAgora(d) {
 // ---------- Caçadas ----------
 function desenharCacadas(d) {
   podeTrocar = d.trocar;
-  $('#p-cacadas').innerHTML = d.contas.map((c) => {
+  $('#locais').innerHTML = d.contas.map((c) => {
     const eu = (contas.find((x) => x.id === c.id) || {}).eu, local = c.agora && c.agora.local;
     return `<article class="conta lugares"><div class="onde" style="${fundoDe(local)}">${eu && eu.sp ? mini(eu.sp) : ''}<div class="cresce"><b>${esc(c.nome)}</b><small>${local ? `${esc(local)}, agora` : 'Sem caçada'}</small></div>${c.agora ? `<div class="dir"><b>${c.agora.xph ? curto(c.agora.xph) : 'medindo'}</b><small>XP/h</small></div>` : ''}</div>
     <div class="dados">${c.recordes.length ? `<h3>Seus melhores locais</h3>${c.recordes.some((r) => r.antigo) ? '<p class="nota-antigo">A 0.56 do jogo mudou o XP das caçadas. Cace 1 hora nos locais marcados pra medir de novo.</p>' : ''}${c.recordes.map((r, i) => `<div class="linha${r.antigo ? ' antigo' : ''}">${foto(r.img)}<div class="cresce"><b>${i < 3 && !r.antigo ? `<i class="posto p${i + 1}">${i + 1}</i>` : ''}${esc(r.local)}</b><small>${r.shiny ? '✦ ' : ''}${esc(r.pokemon)}${r.nivel ? ` ${esc(r.nivel)}` : ''}${r.antigo ? ' · antes da 0.56' : ''}</small><span class="barra"><i style="width:${Math.max(4, Math.round((r.xph / Math.max(...c.recordes.map((y) => y.xph))) * 100))}%"></i></span></div><div class="dir"><b>${curto(r.xph)}</b><small>${quando(r.quando)}</small></div></div>`).join('')}` : '<p class="vazio">Nenhum recorde ainda. Um local entra aqui depois de 1 hora seguida de caçada com o mesmo pokémon.</p>'}${atalhosDaConta(c, local)}</div></article>`;
@@ -470,7 +470,7 @@ async function atualizar(troca) {
   const p = pagina;
   try {
     if (p === 'agora' || !contas.length) { const d = await pegar('/api/painel'); $('#entrar').hidden = true; $('#app').hidden = false; $('#abrindo').hidden = true; desenharAgora(d); if (abrirNoResumo) { abrirNoResumo = false; abrirResumo(); } filtroContas('#c-conta'); if (!viuAvisos) { viuAvisos = true; verAvisos().catch(() => {}); } }
-    if (p === 'cacadas') desenharCacadas(await pegar('/api/cacadas'));
+    if (p === 'cacadas') { desenharCacadas(await pegar('/api/cacadas')); Cacadas.entrada(); }
     // Com mais de uma página aberta, atualizar sozinho faria a lista pular.
     if (p === 'capturas' && (troca || capPagina === 0)) await carregarCapturas();
     vivo(false);

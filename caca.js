@@ -1,0 +1,296 @@
+// PokeDeck — 🗺 Caçadas: a lista de todas as caçadas do jogo com os pokémon de cada uma, o planejador (qual rende mais pro
+// time e pro objetivo), as skins da temporada, a nota de IV pra caçada, a calculadora de fusão e a regra de tipos da caçada.
+// Tudo é conta e consulta: nada aqui muda o jogo.
+//
+// cacadas.json (ao lado) sai do código público do jogo: status e golpes das espécies, golpes, caçadas (nome, nível, espécies,
+// peso de cada uma, tamanho do bando, insígnia que abre e a tabela de referência do jogo), temporadas de skin e chance.
+// A tabela de referência de cada caçada é [desmaios com o treinador 0, 6 e 15 níveis acima, XP por hora nos mesmos casos].
+//
+// As fórmulas de dano, vida, XP por nível e fusão são as do jogo (0.56), conferidas contra as funções dele nos testes.
+const D = require('./cacadas.json');
+const tipos = require('./tipos');
+const { notaDe, raridadeDe } = require('./nota');
+const { porHora, fatorTier, PADRAO } = require('./sorte');
+
+const DO_JOGO = Object.fromEntries(tipos.TIPOS.map((t) => [t.jogo, t.id]));
+const TABELA = tipos.dados().tabela, ESPECIES = new Map(tipos.dados().especies.map((e) => [e[0], { sp: e[0], dex: e[1], nome: e[2], tipos: e[3] }]));
+const limitar = (v, a, b) => Math.max(a, Math.min(b, v));
+const mediana = (l) => { const o = [...l].sort((a, b) => a - b), m = o.length >> 1; return !o.length ? null : o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2; };
+
+// ---------- A força de um pokémon ----------
+const DO_TIER = { D: 1 / 1.1 - 1, C: 0, B: 0.1, A: 0.32, S: 0.584 }; // em cima do Tier C
+const FORCA_SKIN = 0.03, FORCA_SHINY = 0.05, FORCA_FUSAO = 0.05, MAX_FUSAO = 10;
+const tierDe = (m) => (/^[SABCD]$/.test(m.tr || '') ? m.tr : (notaDe(m.iv, m.tb) || { tier: '' }).tier);
+const forca = (m) => (1 + (DO_TIER[tierDe(m)] || 0) + (m.ms ? FORCA_SKIN : 0)) * (m.sh ? 1 + FORCA_SHINY : 1) * (1 + FORCA_FUSAO * limitar(m.fu || 0, 0, MAX_FUSAO));
+// Status na ordem do jogo: 0 HP, 1 Ataque, 2 Defesa, 3 Ataque Esp., 4 Defesa Esp., 5 Velocidade. O IV 15 é o neutro.
+const doIv = (m, i) => ((m.iv ? m.iv[i] ?? 15 : 15) - 15) / 2;
+const nivelDe = (m) => m.ef || m.lv;
+const base = (sp) => { const e = D.especies[sp]; return e ? { hp: e[1], atk: e[2], def: e[3], spa: e[4], spd: e[5], spe: e[6] } : null; };
+const vida = (m) => { const b = base(m.sp); return Math.floor((Math.floor((2 * (b.hp + (m.rf || 0) * 3 + doIv(m, 0)) * nivelDe(m)) / 100) + nivelDe(m) + 10) * 6 * forca(m)); };
+const intervalo = (m) => Math.round(limitar(2700 - (base(m.sp).spe + doIv(m, 5)) * 10, 1200, 2400));
+
+// ---------- Golpes ----------
+const RECARGA = { 1: 2, 3: 3, 8: 12 };
+const alcance = (n) => (n === 3 ? 1 : n === 8 ? 0.6 : Math.round(3 ** (Math.log(1 / 0.6) / Math.log(8 / 3)) * 20) / 20);
+// Os golpes que o pokémon tem agora. Vêm do jogo; sem essa leitura, os últimos que ele aprende até o nível.
+function golpesDe(m) {
+  if (m.golpes) return m.golpes.map(([id, nome, tipo, poder]) => { const g = D.golpes[id]; return { id, nome, tipo, poder, alvos: g ? g[3] : id.startsWith('sig_') ? 8 : 3, fisico: g ? !!g[4] : base(m.sp).atk >= base(m.sp).spa, critico: !!(g && g[5]) }; });
+  const aprende = [];
+  for (const [lv, id] of (D.especies[m.sp] || [])[7] || []) if (lv <= nivelDe(m)) aprende.push(id);
+  return ['tackle', ...aprende.filter((id) => id !== 'tackle').slice(-4)].map((id) => { const g = D.golpes[id]; return { id, nome: g[0], tipo: g[1], poder: g[2], alvos: g[3], fisico: !!g[4], critico: !!g[5] }; });
+}
+const poderReal = (g) => (g.id === 'tackle' ? g.poder : (76 + 0.3 * g.poder) * 0.511 * alcance(g.alvos) * (g.critico ? 1.125 / 1.25 : 1));
+// Quanto um tipo de golpe pega num pokémon. Na caçada o jogo limita: no máximo 2x e no mínimo ½x, sem 4x e sem imunidade.
+const cheio = (golpe, alvo) => alvo.reduce((n, t) => n * (TABELA[golpe]?.[t] ?? 1), 1);
+const naCacada = (golpe, alvo) => { const n = cheio(golpe, alvo); return n > 1 ? 2 : n < 1 ? 0.5 : 1; };
+function dano(m, g, alvo) {
+  const b = base(m.sp), st = (g.fisico ? b.atk : b.spa) + (m.rf || 0) * 3 + doIv(m, g.fisico ? 1 : 3), alto = Math.max(4, Math.round(((st * nivelDe(m)) / 50 + 4) * 3.2 * forca(m)));
+  const proprio = ESPECIES.get(m.sp).tipos.includes(DO_JOGO[g.tipo]) ? 1.5 : 1;
+  return Math.round(((Math.round(alto * 0.7) + alto) / 2) * (poderReal(g) / 40) * proprio * (alvo.length ? naCacada(DO_JOGO[g.tipo], alvo) : 1) * 1.4);
+}
+// Um minuto de luta, golpe a golpe, como o jogo escolhe: entre os prontos que batem mais que o básico, o que está pronto há
+// mais tempo. Devolve o dano por segundo e quanto dele veio de cada golpe.
+const MINUTO = 60000;
+function luta(m, alvo = [], golpes = golpesDe(m), passo = intervalo(m)) {
+  const bate = golpes.map((g) => dano(m, g, alvo)), espera = golpes.map((g) => Math.max(passo, g.id === 'tackle' ? 0 : Math.round(RECARGA[g.alvos] + g.poder / 40) * 1000)), pronto = golpes.map(() => 0), veio = golpes.map(() => 0);
+  const basico = golpes.findIndex((g) => g.id === 'tackle');
+  let total = 0;
+  for (let t = 0; t < MINUTO; t += passo) {
+    let forte = -1, fraco = -1;
+    golpes.forEach((_g, i) => {
+      if (i === basico || pronto[i] > t) return;
+      if (basico >= 0 && bate[i] < bate[basico]) { if (fraco < 0 || pronto[i] < pronto[fraco]) fraco = i; } else if (forte < 0 || pronto[i] < pronto[forte]) forte = i;
+    });
+    const i = forte >= 0 ? forte : fraco >= 0 ? fraco : basico >= 0 && pronto[basico] <= t ? basico : -1;
+    if (i < 0) continue;
+    total += bate[i]; veio[i] += bate[i]; pronto[i] = t + espera[i];
+  }
+  return { dps: total / 60, veio: veio.map((v) => (total ? v / total : 0)) };
+}
+const dps = (m, alvo, golpes) => luta(m, alvo, golpes).dps;
+
+
+// ---------- Nota de IV pra caçada ----------
+// Quanto do dano possível os IVs dele dão: 0 é tudo zerado e 100 é tudo no máximo, com os mesmos golpes, nível e Tier.
+// O ritmo dos golpes anda aos pulos (cada ataque sai num múltiplo do intervalo), então a Velocidade entra pela média de
+// intervalos bem próximos: sem isso, 1 ponto a mais de IV podia baixar a nota.
+const VIZINHOS = [-80, -40, 0, 40, 80];
+const ritmo = (m, golpes) => VIZINHOS.reduce((t, d) => t + luta(m, [], golpes, limitar(intervalo(m) + d, 1200, 2400)).dps, 0) / VIZINHOS.length;
+const comIv = (m, iv) => ({ ...m, iv, tr: tierDe(m) }); // o Tier fica o dele: aqui só interessa o status
+const pontas = new Map(); // o pior e o melhor caso não mudam de um exemplar pro outro com os mesmos golpes
+function notaCaca(m) {
+  if (!m.iv || !base(m.sp)) return null;
+  const golpes = golpesDe(m), k = `${m.sp}|${nivelDe(m)}|${m.rf || 0}|${golpes.map((g) => g.id).join()}`;
+  const neutro = { ...m, tr: 'C', fu: 0, sh: false, ms: false };
+  if (!pontas.has(k)) { if (pontas.size > 5000) pontas.clear(); pontas.set(k, [ritmo(comIv(neutro, Array(6).fill(0)), golpes), ritmo(comIv(neutro, Array(6).fill(31)), golpes)]); }
+  const [pior, melhor] = pontas.get(k);
+  return melhor > pior ? Math.round(limitar(((ritmo(neutro, golpes) - pior) / (melhor - pior)) * 100, 0, 100)) : null;
+}
+// Quanto o dano sobe com cada status indo de IV 0 a 31, com o resto como está.
+function pesos(m) {
+  const golpes = golpesDe(m), troca = (i, v) => comIv(m, (m.iv || Array(6).fill(15)).map((x, j) => (j === i ? v : x)));
+  const r = [1, 3, 5].map((i) => ({ i, pct: Math.max(0, ritmo(troca(i, 31), golpes) / ritmo(troca(i, 0), golpes) - 1) }));
+  return r.map((x) => ({ i: x.i, pct: Math.round(x.pct * 1000) / 10, iv: m.iv ? m.iv[x.i] : null }));
+}
+
+// ---------- Fusão ----------
+// Junta dois iguais em espécie, Tier e nível de fusão. Se falhar, os dois ficam e o custo é gasto. Por isso o preço de
+// verdade é o custo dividido pela chance, e o +N precisa de 2^N pokémon.
+const CHANCE_FUSAO = [0.5, 0.4, 0.3, 0.2, 0.15, 0.1], TETO_FUSAO = { D: 1, C: 2, B: 3, A: 4, S: 10 };
+const chanceFusao = (n) => CHANCE_FUSAO[Math.min(CHANCE_FUSAO.length, n) - 1];
+const tetoFusao = (m) => Math.min(MAX_FUSAO, (TETO_FUSAO[tierDe(m)] || 0) + (m.sh ? 1 : 0));
+const doZero = [0]; for (let n = 1; n <= MAX_FUSAO; n++) doZero[n] = 2 * doZero[n - 1] + n / chanceFusao(n); // em custos do +1 (10 doces e 1.000 PokeGold)
+function fusao(m, todos) {
+  const tem = m.fu || 0, teto = tetoFusao(m), tier = tierDe(m), passos = [];
+  // Exemplares guardados de propósito (favorito, shiny, com skin, refinado ou com apelido) e os do time não contam como cópia.
+  const iguais = todos.filter((x) => x.u !== m.u && x.sp === m.sp && !x.noTime && !x.fv && !x.sh && !x.sk && !x.ms && !x.rf && !x.n && tierDe(x) === tier);
+  const sobra = Array(MAX_FUSAO + 1).fill(0); for (const x of iguais) sobra[x.fu || 0]++;
+  let custo = 0, pecas = 0;
+  for (let n = tem + 1; n <= teto; n++) {
+    custo += doZero[n - 1] + n / chanceFusao(n); pecas += 2 ** (n - 1);
+    passos.push({ n, chance: chanceFusao(n), doces: n * 10, ouro: n * 1000, tentativas: Math.round((1 / chanceFusao(n)) * 10) / 10, docesTotal: Math.round(custo * 10), ouroTotal: Math.round(custo * 1000), iguais: pecas, forca: Math.round(((1 + FORCA_FUSAO * n) / (1 + FORCA_FUSAO * tem) - 1) * 1000) / 10 });
+  }
+  // Cópias que já estão fundidas valem pelas que entraram nelas.
+  const copias = sobra.reduce((t, q, f) => t + q * 2 ** f, 0);
+  return { tem, teto, tier, copias, passos };
+}
+
+// ---------- Caçadas ----------
+const SUFIXOS = [[' at night', ' à noite'], [' at dawn', ' ao amanhecer'], [' in the rain', ' na chuva'], [' in the snow', ' na neve'], [' in the fog', ' na névoa'], [' in the sandstorm', ' na tempestade de areia'], [' in autumn', ' no outono']];
+const emPortugues = (nome) => { const s = SUFIXOS.find(([en]) => nome.endsWith(en)); return s ? nome.slice(0, -s[0].length) + s[1] : nome; };
+const TEMPORADAS = { inverno: 'Inverno', 'ano-novo': 'Ano Novo', praia: 'Praia', carnaval: 'Carnaval', doces: 'Doces', festival: 'Festival', halloween: 'Halloween' };
+const temporadaAgora = (agora = Date.now()) => D.temporadas.find((t) => agora >= t.de && agora < t.ate) || null;
+const spDaSkin = (skin) => String(skin || '').split('-')[0];
+// XP do treinador pelo nível: +4% por nível que a caçada está acima (até 5), cheio até 10 abaixo e zero com 20 abaixo.
+const fatorXp = (caca, meu) => { const d = meu - caca; return d < 0 ? 1 + 0.04 * Math.min(5, -d) : d <= 10 ? 1 : d >= 20 ? 0 : (20 - d) / 10; };
+// Da tabela do jogo: o XP por hora e o risco (acima de 20 o jogo considera a caçada pesada pro time).
+const xpDaTabela = (t, nivel, meu) => (t.length < 6 ? null : meu - nivel >= 15 ? t[5] : meu - nivel >= 6 ? t[4] : t[3]);
+function riscoDe(t, nivel, meu) {
+  const d = meu - nivel;
+  if (d < 0) return 'acima';
+  if (t.length < 6) return d >= 6 ? 'ok' : 'pesada';
+  return (d >= 15 ? t[2] : d >= 6 ? Math.max(t[1], t[2]) : Math.max(t[0], t[1], t[2])) <= 20 ? 'ok' : 'pesada';
+}
+const PARTE_LUTANDO = 0.75; // a mesma folga que o jogo usa pros vencidos por hora (ver sorte.js)
+
+function criarCaca({ pagina, account, logado, recordesDa, chaveLocal, idDoLocal, chances, buscar, anotarErro = () => {} }) {
+  const lidas = new Map(); // conta -> { em, r }
+  let cacadas = Object.entries(D.cacadas).map(([id, [nome, nivel, sps, peso, bando, abre, tabela]]) => ({ id, nome, nivel, sps, peso, bando, abre, tabela }));
+
+  // A lista do site do jogo, sem login. Traz caçadas novas, nível e espécies que mudaram; se não vier, vale a que veio no app.
+  async function atualizar() {
+    const d = await buscar('/api/wiki/cacadas').catch(() => null), l = d && Array.isArray(d.cacadas) ? d.cacadas : null;
+    const ok = (h) => h && typeof h.id === 'string' && /^[\w-]{1,80}$/.test(h.id) && typeof h.nome === 'string' && Number.isFinite(h.lv) && Array.isArray(h.sp) && h.sp.length && h.sp.every((sp) => ESPECIES.has(sp));
+    if (!l || l.length < 50 || l.filter(ok).length < l.length * 0.9) return false;
+    cacadas = l.filter(ok).map((h) => {
+      const c = D.cacadas[h.id], iguais = c && c[2].length === h.sp.length && c[2].every((sp) => h.sp.includes(sp));
+      // O nível da lista do site às vezes difere do que a caçada usa de verdade: nas conhecidas vale o do jogo.
+      return { id: h.id, nome: h.nome.slice(0, 80), nivel: c ? c[1] : h.lv, sps: iguais ? c[2] : h.sp, peso: iguais ? c[3] : 0, bando: c ? c[4] : '', abre: c ? c[5] : 0, tabela: c ? c[6] : [] };
+    });
+    return true;
+  }
+  const partes = (h) => { const t = h.peso ? h.peso.reduce((a, b) => a + b, 0) : h.sps.length; return h.sps.map((sp, i) => [sp, (h.peso ? h.peso[i] : 1) / t]); };
+
+  // Uma leitura serve pra todas as telas por uns segundos.
+  async function ler(id, novo) {
+    const antes = lidas.get(id);
+    if (!novo && antes && Date.now() - antes.em < 20000) return antes.r;
+    const r = await pagina(id, { op: 'ler' }, 30000);
+    if (r.ok) {
+      const serve = (m) => D.especies[m.sp] && ESPECIES.has(m.sp) && m.lv > 0;
+      r.time = r.time.filter(serve).map((m) => ({ ...m, noTime: true })); r.caixa = r.caixa.filter(serve); r.todos = [...r.time, ...r.caixa];
+      lidas.set(id, { em: Date.now(), r });
+    }
+    return r;
+  }
+
+  // Quanto um pokémon bate nessa caçada, na média do que aparece nela, e quanto isso é perto do dano neutro dele.
+  function contra(m, h, memo) {
+    const golpes = memo.golpes || (memo.golpes = golpesDe(m)), por = memo.por || (memo.por = new Map());
+    const bate = (alvo) => { const k = alvo.join(); if (!por.has(k)) por.set(k, dps(m, alvo, golpes)); return por.get(k); };
+    const media = partes(h).reduce((t, [sp, p]) => t + p * bate(ESPECIES.get(sp).tipos), 0);
+    return { dps: media, encaixe: media / (bate([]) || 1) };
+  }
+  const memos = () => { const m = new Map(); return (x) => { if (!m.has(x.u)) m.set(x.u, {}); return m.get(x.u); }; };
+
+  // O ritmo desta conta perto da tabela do jogo, pelos recordes medidos: é o que transforma a tabela em XP/h da pessoa.
+  function doRecorde(id, nivel) {
+    const rec = recordesDa(id), porNome = new Map(), achados = new Map();
+    for (const h of cacadas) { porNome.set(chaveLocal(h.nome), h); porNome.set(chaveLocal(emPortugues(h.nome)), h); }
+    const razoes = [];
+    for (const [local, x] of Object.entries(rec)) {
+      const h = cacadas.find((y) => y.id === idDoLocal(x.local)) || porNome.get(local);
+      if (!h) continue;
+      achados.set(h.id, { xph: x.xph, antigo: !!x.antigo });
+      const xp = nivel && (xpDaTabela(h.tabela, h.nivel, nivel) || 0) * fatorXp(h.nivel, nivel);
+      if (!x.antigo && xp > 0 && fatorXp(h.nivel, nivel) >= 0.5) razoes.push(x.xph / xp);
+    }
+    return { achados, ajuste: razoes.length ? limitar(mediana(razoes), 0.05, 20) : null };
+  }
+
+  function skinsDe(conta) {
+    const t = temporadaAgora();
+    if (!t) return null;
+    const minhas = new Set(conta ? conta.skins : []), vestidas = new Set(conta ? conta.todos.map((m) => m.sk).filter(Boolean) : []);
+    const [veste, cai] = D.umaSkinEm, bonus = conta && conta.premium ? 1.1 : 1;
+    return { id: t.id, nome: TEMPORADAS[t.id] || t.id, de: t.de, ate: t.ate, veste, cai, porVencido: (1 / veste + 1 / cai) * bonus, lista: t.skins.map((skin) => ({ skin, sp: spDaSkin(skin), tem: minhas.has(skin) || vestidas.has(skin) })).filter((x) => ESPECIES.has(x.sp)) };
+  }
+
+  // A lista inteira e, com a conta no jogo, as contas de cada caçada pra ela. Sem conta (ou fora do jogo) a lista abre igual.
+  async function tela(id, novo) {
+    const a = account(id), lido = a && logado(id) ? await ler(id, novo) : null, eu = lido && lido.ok ? lido : null, c = { ...PADRAO, ...chances() }, nivel = eu ? eu.nivel : null;
+    const temporada = skinsDe(eu), faltam = new Set(temporada ? temporada.lista.filter((x) => !x.tem).map((x) => x.sp) : []), daTemporada = new Set(temporada ? temporada.lista.map((x) => x.sp) : []);
+    const pegos = new Set(eu ? eu.pegos : []), insignias = new Set(eu ? eu.insignias : []), fechadas = new Set(eu ? eu.fechadas : []), rec = eu && nivel ? doRecorde(id, nivel) : null, memo = memos();
+    const nomes = {}, linhas = cacadas.map((h) => {
+      const ps = partes(h), porH = porHora(h.id, h.nivel) * PARTE_LUTANDO, f = fatorTier(c, h.id, h.nivel);
+      for (const sp of h.sps) if (!nomes[sp]) { const e = ESPECIES.get(sp); nomes[sp] = { nome: e.nome, dex: e.dex, tipos: e.tipos, raridade: raridadeDe(e.dex) }; }
+      const l = { id: h.id, nome: emPortugues(h.nome), nivel: h.nivel, sps: ps.map(([sp, p]) => [sp, Math.round(p * 100)]), bando: h.bando, lider: h.abre ? h.abre[1] : '', a: h.nivel >= c.aDe, s: h.nivel >= c.sDe, skins: h.sps.filter((sp) => daTemporada.has(sp)) };
+      l.dia = { a: l.a ? (porH * 24 * f) / c.umEm.A : 0, s: l.s ? (porH * 24 * f) / c.umEm.S : 0 };
+      const parteSkin = ps.reduce((t, [sp, p]) => t + (faltam.has(sp) ? p : 0), 0);
+      l.skinDia = temporada ? porH * 24 * parteSkin * temporada.porVencido : 0; // só pra ordenar: o ritmo de cada um muda
+      l.skinCada = parteSkin ? Math.round(1 / (parteSkin * temporada.porVencido)) : null; // uma skin que falta a cada tantos vencidos
+      l.skinFalta = l.skins.filter((sp) => faltam.has(sp));
+      if (!eu) return l;
+      l.trava = fechadas.has(h.id) ? 'jogo' : h.abre && !insignias.has(h.abre[0]) ? 'insignia' : '';
+      l.novas = h.sps.filter((sp) => !pegos.has(sp));
+      l.novasPct = Math.round(ps.reduce((t, [sp, p]) => t + (pegos.has(sp) ? 0 : p), 0) * 100);
+      if (!nivel) return l;
+      l.risco = riscoDe(h.tabela, h.nivel, nivel);
+      l.fator = fatorXp(h.nivel, nivel);
+      const quem = eu.time.map((m) => ({ m, ...contra(m, h, memo(m)) })).sort((x, y) => y.dps - x.dps)[0];
+      if (quem) { l.quem = quem.m.u; l.encaixe = Math.round(quem.encaixe * 100) / 100; }
+      // Bater o dobro não dobra o ritmo, porque também tem o tempo de achar o próximo: o tipo entra pela raiz.
+      const jeito = quem ? Math.sqrt(quem.encaixe) : 1, xp = xpDaTabela(h.tabela, h.nivel, nivel);
+      l.xp = xp === null ? null : Math.round(xp * l.fator * jeito * ((rec && rec.ajuste) || 1));
+      l.skinDia *= jeito;
+      if (rec && rec.achados.has(h.id)) l.recorde = rec.achados.get(h.id);
+      return l;
+    });
+    return {
+      ok: true, conta: a ? a.name : '', dentro: !!eu, erro: lido && !lido.ok ? lido.erro : '', nivel, agora: eu ? eu.agora : null, medido: !!(rec && rec.ajuste), aDe: c.aDe, sDe: c.sDe,
+      temporada: temporada && { ...temporada, lista: temporada.lista.map((x) => ({ ...x, nome: ESPECIES.get(x.sp).nome, tipos: ESPECIES.get(x.sp).tipos })) },
+      tipos: Object.fromEntries(tipos.TIPOS.map((t) => [t.id, { nome: t.nome, cor: t.cor, jogo: t.jogo }])), especies: nomes, cacadas: linhas, time: eu ? eu.time.map(resumo) : [],
+    };
+  }
+  const resumo = (m) => ({ u: m.u, sp: m.sp, nome: m.n || ESPECIES.get(m.sp).nome, especie: ESPECIES.get(m.sp).nome, lv: m.lv, sh: m.sh, tier: tierDe(m), fu: m.fu || 0, noTime: !!m.noTime, fv: !!m.fv, sk: m.sk || '' });
+  const golpeForte = (m, golpes, alvo) => { const r = luta(m, alvo, golpes), i = r.veio.indexOf(Math.max(...r.veio)), g = golpes[i]; return { nome: g.nome, tipo: DO_JOGO[g.tipo], vezes: naCacada(DO_JOGO[g.tipo], alvo), dps: r.dps }; };
+
+  // Uma caçada por dentro: quem da conta bate mais nela (time e PC) e como o melhor do time se sai em cada espécie.
+  async function uma(id, qual) {
+    const h = cacadas.find((x) => x.id === qual), eu = account(id) && logado(id) ? await ler(id) : null;
+    if (!h) return { ok: false, erro: 'Essa caçada não existe mais no jogo.' };
+    if (!eu || !eu.ok) return { ok: true, melhores: [], contra: [] };
+    const memo = memos(), l = eu.todos.map((m) => ({ m, ...contra(m, h, memo(m)) })).sort((a, b) => b.dps - a.dps), dele = l.find((x) => x.m.noTime);
+    const ver = (x) => ({ ...resumo(x.m), dps: Math.round(x.dps), encaixe: Math.round(x.encaixe * 100) / 100 });
+    return { ok: true, melhores: [...new Set([...l.slice(0, 4), ...(dele ? [dele] : [])])].map(ver), contra: dele ? h.sps.map((sp) => { const g = golpeForte(dele.m, golpesDe(dele.m), ESPECIES.get(sp).tipos); return { sp, golpe: g.nome, tipo: g.tipo, vezes: g.vezes }; }) : [], quem: dele ? ver(dele) : null };
+  }
+
+  // Os pokémon da conta com a nota de caçada e a fusão possível.
+  async function pokemon(id, novo) {
+    if (!account(id) || !logado(id)) return { ok: false, erro: 'Essa conta está fora do jogo.' };
+    const eu = await ler(id, novo);
+    if (!eu.ok) return eu;
+    const iguais = new Map(), chave = (m) => `${m.sp}|${tierDe(m)}|${m.fu || 0}`;
+    for (const m of eu.todos) iguais.set(chave(m), (iguais.get(chave(m)) || 0) + 1);
+    return {
+      ok: true, ouro: eu.ouro, doces: eu.doces, tipos: Object.fromEntries(tipos.TIPOS.map((t) => [t.id, { nome: t.nome, cor: t.cor, jogo: t.jogo }])),
+      lista: eu.todos.map((m) => { const n = notaDe(m.iv, m.tb); return { ...resumo(m), tipos: ESPECIES.get(m.sp).tipos, nota: notaCaca(m), soma: n ? n.soma : null, dps: Math.round(dps(m, [])), teto: tetoFusao(m), par: (m.fu || 0) < tetoFusao(m) && iguais.get(chave(m)) > 1 }; }),
+    };
+  }
+  async function umPokemon(id, u) {
+    if (!account(id) || !logado(id)) return { ok: false, erro: 'Essa conta está fora do jogo.' };
+    const eu = await ler(id), m = eu.ok && eu.todos.find((x) => x.u === u);
+    if (!eu.ok) return eu;
+    if (!m) return { ok: false, erro: 'Esse pokémon não está mais com você.' };
+    const golpes = golpesDe(m), l = luta(m, [], golpes), n = notaDe(m.iv, m.tb);
+    return {
+      ok: true, ...resumo(m), tipos: ESPECIES.get(m.sp).tipos, iv: m.iv, soma: n ? n.soma : null, nota: notaCaca(m), dps: Math.round(l.dps), vida: vida(m), intervalo: intervalo(m), pesos: pesos(m),
+      golpes: golpes.map((g, i) => ({ nome: g.nome, tipo: DO_JOGO[g.tipo], fisico: g.fisico, parte: Math.round(l.veio[i] * 100) })), fusao: fusao(m, eu.todos), ouro: eu.ouro, doces: eu.doces,
+    };
+  }
+
+  // Pra aba Tipos: os golpes de quem está em campo e quanto ele bate em cada selvagem da caçada, pela regra da caçada.
+  const camposLidos = new Map();
+  async function campo(id) {
+    if (!account(id) || !logado(id)) return null;
+    const antes = camposLidos.get(id);
+    if (antes && Date.now() - antes.em < 15000) return antes.r;
+    const r = await pagina(id, { op: 'campo' }, 20000), m = r.ok ? r.campo : null;
+    const v = m && D.especies[m.sp] && ESPECIES.has(m.sp) && m.golpes ? m : null;
+    camposLidos.set(id, { em: Date.now(), r: v });
+    return v;
+  }
+  async function golpesEmCampo(id, selvagens) {
+    const m = await campo(id);
+    if (!m) return { ok: false };
+    const golpes = golpesDe(m), l = luta(m, [], golpes);
+    return {
+      ok: true, sp: m.sp, golpes: golpes.map((g, i) => ({ nome: g.nome, tipo: DO_JOGO[g.tipo], parte: Math.round(l.veio[i] * 100) })),
+      contra: Object.fromEntries((selvagens || []).filter((s) => Array.isArray(s.tipos) && s.tipos.length).map((s) => { const g = golpeForte(m, golpes, s.tipos); return [s.tipos.join(), { golpe: g.nome, tipo: g.tipo, vezes: g.vezes, ganho: Math.round((g.dps / l.dps) * 100) / 100 }]; })),
+    };
+  }
+  const nomeDaSkin = (skin) => { const e = ESPECIES.get(spDaSkin(skin)), t = Object.keys(TEMPORADAS).find((x) => String(skin).endsWith(`-${x}`)); return `${e ? e.nome : 'pokémon'}${t ? ` de ${TEMPORADAS[t]}` : ' com skin'}`; };
+  return { atualizar, tela, uma, pokemon, umPokemon, golpesEmCampo, campo, nomeDaSkin };
+}
+
+module.exports = { criarCaca, D, ESPECIES, DO_JOGO, tierDe, forca, vida, intervalo, golpesDe, dano, luta, dps, naCacada, cheio, notaCaca, pesos, fusao, fatorXp, riscoDe, temporadaAgora, emPortugues };

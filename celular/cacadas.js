@@ -1,0 +1,26 @@
+// 🗺 Caçadas no celular: a entrada na aba Caçadas e a janela com o planejador, a lista, as skins e o IV e fusão (caca.js).
+const Cacadas = (() => {
+  const dlg = $('#caca'), sel = $('#ca-conta'), rola = $('#ca-rola');
+  let conta = '';
+  const tela = Caca.montar($('#ca-corpo'), {
+    rola, conta: () => conta, pedir: (p) => pegar('/api/caca', p, 45000),
+    ir: () => { if (!podeTrocar) return; dlg.close(); abrirRotas(conta); }, podeIr: () => podeTrocar,
+  });
+  const ENTRADAS = [['plano', 'Planejador', 'a melhor pro seu time', 'town_map', '#35c98a'], ['todas', 'Todas as caçadas', 'e quem aparece', 'poke_ball', '#4d8dff'], ['skins', 'Skins', 'da temporada', 'premier_ball', '#ff5fa2'], ['meus', 'IV e fusão', 'dos seus pokémon', 'dna_splicers', '#a86bff']];
+  function entrada() {
+    const el = $('#cc-entrada');
+    if (el.firstElementChild) return;
+    el.innerHTML = `<div class="ex-atalhos">${ENTRADAS.map(([k, nome, sub, fig, cor]) => `<button data-cc="${k}" style="--c:${cor}" aria-haspopup="dialog"><span class="fig">${figura(fig)}</span><b>${nome}</b><small>${sub}</small></button>`).join('')}</div>`;
+  }
+  function abrir(aba) {
+    if (!contas.some((c) => c.id === conta)) conta = ((contas.find((c) => c.agora) || contas[0]) || {}).id || '';
+    sel.innerHTML = contas.map((a) => `<option value="${esc(a.id)}">${esc(a.nome)}</option>`).join('');
+    sel.value = conta; sel.hidden = contas.length < 2;
+    tela.abrir(aba); rola.scrollTop = 0; tela.carregar();
+    dlg.showModal(); dlg.focus(); // sem isso o foco vai pra escolha da conta
+  }
+  $('#cc-entrada').addEventListener('click', (e) => { const b = e.target.closest('[data-cc]'); if (b) abrir(b.dataset.cc); });
+  sel.addEventListener('change', () => { conta = sel.value; tela.carregar(); });
+  dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.closest('#ca-fechar')) dlg.close(); });
+  return { entrada, abrir };
+})();

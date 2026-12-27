@@ -1,0 +1,214 @@
+// 🗺 Caçadas: o desenho, igual no PC (aba Caçadas) e no celular. As contas são feitas no app (caca.js).
+// Caca.montar(el, { pedir, conta, ir, abas }) desenha dentro de el; "pedir" leva o pedido pro app e devolve a resposta.
+window.Caca = (() => {
+  const J = 'https://pokehunt.com.br/assets';
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const n0 = (n) => Math.round(n).toLocaleString('pt-BR'), n1 = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+  const curto = (n) => (n >= 999500 ? `${n1(n / 1e6)} mi` : n >= 10000 ? `${n0(n / 1000)} mil` : n >= 1000 ? `${n1(n / 1000)} mil` : n0(n));
+  const limpo = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const mini = (sp) => `<i class="cc-mini" style="--i:url(${J}/pokemon/gba/icons/${encodeURIComponent(sp)}.png)"></i>`;
+  const anda = (sp, shiny) => `<img src="${J}/pokemon/battle/${shiny ? 'shiny/' : ''}${encodeURIComponent(sp)}.gif" alt="">`;
+  const item = (n) => `<img class="cc-item" src="${J}/pokemon/gba/items/${n}.png" alt="">`;
+  const figuraSkin = (skin) => `${J}/pokemon/skins/${encodeURIComponent(skin)}/front.png`;
+  const FUNDOS = [[/cave|mt\.|moon|tunnel|victory|path|chamber|ruin|canyon/i, 'cave'], [/hideout|mansion|tower|plant\b|silph|building|dojo|house|warehouse|b\d+f|\b\d+f\b/i, 'building'], [/seafoam|underwater/i, 'underwater'], [/route (19|20|21)\b|\bsea\b|water/i, 'water'], [/beach|island|sevii/i, 'sand'], [/safari|forest|woods|grass/i, 'long_grass']];
+  const fundo = (nome) => `--fundo:url(${J}/pokemon/gba/battle_bg/${(FUNDOS.find(([re]) => re.test(nome)) || [0, 'plain'])[1]}.png)`;
+  const CLIMAS = [['à noite', 'noite'], ['ao amanhecer', 'aurora'], ['na chuva', 'chuva'], ['na neve', 'neve'], ['na névoa', 'nevoa'], ['na tempestade de areia', 'areia'], ['no outono', 'folhas']];
+  const clima = (nome) => (CLIMAS.find(([t]) => nome.endsWith(t)) || [0, ''])[1];
+  const classe = (nome) => (clima(nome) ? `cl-${clima(nome)}` : ''); // com prefixo: o painel do celular já usa .chuva e .noite
+  const METAS = { xp: ['XP', 'exp_share', '#ffcb3d'], tier: ['Tier A e S', 'scope_lens', '#c78bff'], nova: ['Espécie nova', 'poke_radar', '#5fd0ff'], skin: ['Skin', 'premier_ball', '#ff7ab8'] };
+  const ABAS = { plano: ['Planejador', 'town_map', '#35c98a'], todas: ['Todas as caçadas', 'poke_ball', '#4d8dff'], skins: ['Skins', 'premier_ball', '#ff5fa2'], meus: ['IV e fusão', 'dna_splicers', '#a86bff'] };
+  const STATUS = ['HP', 'Ataque', 'Defesa', 'Ataque Esp.', 'Defesa Esp.', 'Velocidade'], PAGINA = 24;
+
+  function montar(el, op) {
+    const e = { aba: 'plano', meta: 'xp', busca: '', clima: '', pesadas: false, soMeu: false, quantas: PAGINA, skin: '', ordem: 'nota', pares: false, buscaMeus: '', quantosMeus: PAGINA, dentro: null };
+    let d = null, meus = null, vez = 0, dono = null;
+    const tipo = (t) => { const x = (d || meus).tipos[t]; return x ? `<span class="cc-tipo" style="--c:${esc(x.cor)}">${esc(x.nome)}</span>` : ''; };
+    const nomeDe = (sp) => (d.especies[sp] || (d.temporada && d.temporada.lista.find((x) => x.sp === sp)) || { nome: sp }).nome;
+    const doTime = (u) => d.time.find((m) => m.u === u);
+    const por = (html) => { if (el.dataset.html === html) return; el.dataset.html = html; el.innerHTML = html; };
+    const aviso = (t) => `<p class="cc-vazio">${t}</p>`;
+    const abas = () => `<div class="cc-abas" role="tablist">${Object.entries(ABAS).filter(([k]) => k !== 'skins' || (d && d.temporada)).map(([k, [nome, fig, cor]]) => `<button role="tab" aria-selected="${k === e.aba}" data-aba="${k}" style="--c:${cor}">${k === 'skins' && d.temporada ? `<img class="cc-item" src="${figuraSkin(d.temporada.lista[0].skin)}" alt="">` : item(fig)}<b>${nome}</b></button>`).join('')}</div>`;
+    const voltar = '<button class="cc-voltar" data-voltar><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Voltar</button>';
+
+    // ---------- Uma caçada na lista ----------
+    const TRAVAS = { jogo: 'Fechada no jogo', insignia: 'Falta insígnia' }, RISCOS = { acima: 'Acima do seu nível', pesada: 'Pesada pro time' };
+    function selos(h) {
+      const l = [];
+      if (h.id === d.agora) l.push('<em class="aqui">Aqui agora</em>');
+      if (h.trava) l.push(`<em class="ruim">${h.trava === 'insignia' && h.lider ? `Pede a insígnia de ${esc(h.lider)}` : TRAVAS[h.trava]}</em>`);
+      else if (RISCOS[h.risco]) l.push(`<em class="cuidado">${RISCOS[h.risco]}</em>`);
+      if (h.s) l.push('<em class="s">Tier S</em>'); else if (h.a) l.push('<em class="a">Tier A</em>');
+      if (h.skins.length) l.push(`<em class="skin">${h.skins.length} ${h.skins.length === 1 ? 'skin' : 'skins'}</em>`);
+      return l.join('');
+    }
+    const cartao = (h) => `<button class="cc-caca ${classe(h.nome)}${h.trava ? ' presa' : ''}" data-caca="${esc(h.id)}" style="${fundo(h.nome)}"><span class="cc-nome"><b>${esc(h.nome)}</b><i>Lv ${h.nivel}</i></span><span class="cc-eles">${h.sps.map(([sp]) => mini(sp)).join('')}</span><span class="cc-selos">${selos(h)}</span></button>`;
+
+    // ---------- Planejador ----------
+    const temMeta = (m) => m !== 'skin' || !!(d.temporada && d.temporada.lista.some((x) => !x.tem));
+    const VALOR = {
+      xp: (h) => h.xp || 0,
+      tier: (h) => Math.round(h.dia.a * 10) + Math.round(h.dia.s * 100) + (h.xp || 0) / 1e9, // quase todas empatam: aí vale o XP
+      nova: (h) => h.novasPct * (h.novas.length ? 1 : 0) + h.novas.length / 100 + (h.xp || 0) / 1e9,
+      skin: (h) => h.skinDia,
+    };
+    function ganho(h, m) {
+      if (m === 'xp') return h.xp === null ? ['–', 'sem tabela'] : [curto(h.xp), 'XP/h'];
+      if (m === 'tier') return h.s ? [n1(h.dia.s * 7), 'Tier S por semana'] : [n1(h.dia.a), 'Tier A por dia'];
+      if (m === 'nova') return [String(h.novas.length), h.novas.length === 1 ? 'espécie nova' : 'espécies novas'];
+      return [n0(h.skinCada), 'vencidos por skin'];
+    }
+    function porque(h, m) {
+      const eu = doTime(h.quem), l = [];
+      if (m === 'nova') l.push(h.novas.map(nomeDe).join(', '));
+      if (m === 'skin') l.push(h.skinFalta.map(nomeDe).join(', '));
+      if (m === 'tier') l.push(h.s ? `e ${n1(h.dia.a)} Tier A por dia` : 'aqui ainda não nasce Tier S');
+      if (eu) l.push(h.encaixe >= 1.25 ? `${esc(eu.nome)} pega forte` : h.encaixe < 0.8 ? `${esc(eu.nome)} pega fraco` : `${esc(eu.nome)} pega normal`);
+      if (m !== 'xp' && h.fator === 0) l.push('sem XP no seu nível');
+      if (m === 'xp' && h.fator < 1) l.push(`seu nível já corta ${n0((1 - h.fator) * 100)}% do XP`); else if (m === 'xp' && h.fator > 1) l.push(`+${n0((h.fator - 1) * 100)}% por estar acima do seu nível`);
+      return l.join(' · ');
+    }
+    const servem = (m) => d.cacadas.filter((h) => VALOR[m](h) > 0 && (m !== 'nova' || h.novas.length) && (m !== 'tier' || h.a)).sort((a, b) => VALOR[m](b) - VALOR[m](a));
+    function plano() {
+      if (!d.dentro || !d.nivel) return aviso(d.erro ? esc(d.erro) : 'Entre no jogo com essa conta pra comparar as caçadas pro time dela. A lista e as skins funcionam mesmo fora do jogo.');
+      if (!temMeta(e.meta)) e.meta = 'xp';
+      const boas = (h) => !h.trava && (h.risco === 'ok' || h.id === d.agora), todas = servem(e.meta), l = e.pesadas ? todas : todas.filter(boas), t = l[0], eu = t && doTime(t.quem), aqui = l.findIndex((h) => h.id === d.agora);
+      const metas = `<div class="cc-metas" role="group" aria-label="Objetivo">${Object.entries(METAS).filter(([k]) => temMeta(k)).map(([k, [nome, fig, cor]]) => `<button data-meta="${k}" aria-pressed="${k === e.meta}" style="--c:${cor}">${item(fig)}<span>${nome}</span></button>`).join('')}</div>`;
+      const chave = `<label class="cc-chave"><input type="checkbox" data-pesadas${e.pesadas ? ' checked' : ''}><span>Mostrar também as fechadas e as pesadas pro time</span></label>`;
+      if (!t) return `${metas}${aviso(e.meta === 'nova' ? 'Nenhuma caçada aberta e segura tem espécie que falta na sua Pokédex.' : e.meta === 'tier' ? `Tier A só nasce em caçada de nível ${d.aDe} pra cima, e nenhuma delas está segura pro seu time ainda.` : 'Nenhuma caçada aberta serve pra esse objetivo agora.')}${chave}`;
+      const [num, un] = ganho(t, e.meta);
+      return `${metas}<button class="cc-melhor" data-caca="${esc(t.id)}" style="${fundo(t.nome)};--c:${METAS[e.meta][2]}"><span class="cc-coroa">Melhor pra você</span><span class="cc-cena ${classe(t.nome)}">${eu ? `<span class="eu">${anda(eu.sp, eu.sh)}</span>` : ''}<span class="ele">${anda((e.meta === 'nova' ? t.novas : e.meta === 'skin' ? t.skinFalta : [])[0] || t.sps[0][0])}</span></span>
+        <span class="cc-pe"><span><b>${esc(t.nome)}</b><small>Lv ${t.nivel} · ${porque(t, e.meta)}</small></span><span class="cc-num"><b>${num}</b><small>${un}</small></span></span></button>
+        ${aqui > 0 ? `<p class="cc-aqui">A caçada de agora, ${esc(l[aqui].nome)}, é a ${aqui + 1}ª da lista, com ${ganho(l[aqui], e.meta).join(' ')}.</p>` : aqui === 0 ? '<p class="cc-aqui bom">É onde a conta já está. Continue aí.</p>' : ''}
+        <ol class="cc-rank">${l.slice(1, 12).map((h, i) => { const [v, u] = ganho(h, e.meta); return `<li><button data-caca="${esc(h.id)}" class="${h.id === d.agora ? 'aqui' : ''}" style="${fundo(h.nome)}"><i>${i + 2}</i><span class="cc-quem"><b>${esc(h.nome)}</b><small>Lv ${h.nivel} · ${porque(h, e.meta)}</small><span class="cc-eles">${h.sps.slice(0, 6).map(([sp]) => mini(sp)).join('')}</span>${h.trava || h.risco !== 'ok' ? `<span class="cc-selos">${selos({ ...h, a: false, s: false, skins: [] })}</span>` : ''}</span><span class="cc-num"><b>${v}</b><small>${u}</small></span></button></li>`; }).join('')}</ol>${chave}
+        <details class="cc-como"><summary>De onde saem os números</summary>${{
+    xp: `<p>É uma estimativa: a tabela de XP por hora que o próprio jogo usa pra recomendar caçada, corrigida pelo seu nível e pelo quanto os golpes do seu time pegam em cada espécie. ${d.medido ? 'O valor já está ajustado pelos seus recordes medidos no PokeDeck.' : 'Quando você tiver recordes de 1 hora medidos no PokeDeck, o valor passa a seguir o seu ritmo.'}</p>`,
+    tier: '<p>O jogo acerta a chance pra que quase toda caçada dê o mesmo tanto de Tier A e S por hora. Por isso, entre as que empatam, a primeira é a que dá mais XP. É uma média de 24 horas caçando: pode vir mais ou menos.</p>',
+    nova: '<p>São as espécies que ainda não estão na sua Pokédex. Vem primeiro onde elas são a maior parte do que aparece.</p>',
+    skin: `<p>Cada selvagem de uma espécie com skin tem 1 chance em ${d.temporada ? n0(d.temporada.veste) : ''} de já aparecer vestido e 1 em ${d.temporada ? n0(d.temporada.cai) : ''} de deixar a skin cair quando é vencido. Só contam as skins que você ainda não tem. A ordem também olha onde se vence mais rápido.</p>`,
+  }[e.meta]}</details>`;
+    }
+
+    // ---------- Todas ----------
+    function filtradas() {
+      const q = limpo(e.busca);
+      return d.cacadas.filter((h) => (!e.clima || (e.clima === 'normal' ? !clima(h.nome) : clima(h.nome) === e.clima)) && (!e.soMeu || (h.risco === 'ok' && !h.trava && h.fator > 0))
+        && (!q || limpo(h.nome).includes(q) || h.sps.some(([sp]) => limpo(d.especies[sp].nome).includes(q) || d.especies[sp].tipos.some((t) => limpo(d.tipos[t].nome) === q)))).sort((a, b) => a.nivel - b.nivel || a.nome.localeCompare(b.nome));
+    }
+    function listaTodas() {
+      const l = filtradas();
+      return `<p class="cc-conta">${l.length === d.cacadas.length ? `${l.length} caçadas` : `${l.length} de ${d.cacadas.length} caçadas`}</p><div class="cc-grade">${l.slice(0, e.quantas).map(cartao).join('') || aviso('Nenhuma caçada com esse filtro.')}</div>${l.length > e.quantas ? '<button class="cc-mais" data-mais>Mostrar mais</button>' : ''}`;
+    }
+    const todas = () => `<div class="cc-filtros"><input type="search" data-busca aria-label="Buscar caçada, pokémon ou tipo" placeholder="Buscar caçada, pokémon ou tipo" value="${esc(e.busca)}"><select data-clima aria-label="Clima"><option value="">Todos os climas</option><option value="normal"${e.clima === 'normal' ? ' selected' : ''}>Sem clima</option>${CLIMAS.map(([t, k]) => `<option value="${k}"${e.clima === k ? ' selected' : ''}>${t[0].toUpperCase()}${t.slice(1)}</option>`).join('')}</select>${d.nivel ? `<label class="cc-chave"><input type="checkbox" data-someu${e.soMeu ? ' checked' : ''}><span>Só as boas pro meu nível</span></label>` : ''}</div><div data-lista>${listaTodas()}</div>`;
+
+    // ---------- Skins ----------
+    function falta(ate) { const h = Math.max(0, (ate - Date.now()) / 3600000); return h >= 48 ? `${Math.floor(h / 24)} dias` : `${Math.max(1, Math.floor(h))} h`; }
+    function skins() {
+      const t = d.temporada, tenho = t.lista.filter((x) => x.tem).length, ondeDa = (sp) => d.cacadas.filter((h) => h.skins.includes(sp) && !h.trava && (!h.risco || h.risco === 'ok')).length || d.cacadas.filter((h) => h.skins.includes(sp)).length;
+      const melhores = d.cacadas.filter((h) => h.skinDia > 0 && !h.trava && (!h.risco || h.risco === 'ok')).sort((a, b) => b.skinDia - a.skinDia).slice(0, 5);
+      const x = e.skin && t.lista.find((y) => y.sp === e.skin);
+      if (x) {
+        const l = d.cacadas.filter((h) => h.skins.includes(x.sp)).map((h) => ({ h, p: h.sps.find(([sp]) => sp === x.sp)[1], ok: !h.trava && (!h.risco || h.risco === 'ok') })).sort((a, b) => b.ok - a.ok || b.p - a.p || a.h.nivel - b.h.nivel);
+        return `${voltar}<div class="cc-vitrine"><img src="${figuraSkin(x.skin)}" alt=""><div><b>${esc(x.nome)}</b><small>de ${esc(t.nome)}</small><span>${x.tipos.map(tipo).join('')}</span><em>${x.tem ? '✓ Você já tem' : '+3% de força pra quem vestir'}</em></div></div><h3>Onde caçar</h3>${l.length ? `<div class="cc-grade">${l.slice(0, 30).map(({ h, p }) => cartao(h).replace('<span class="cc-selos">', `<span class="cc-selos"><em class="pct">${p}% são ${esc(x.nome)}</em>`)).join('')}</div>` : aviso(`${esc(x.nome)} não aparece em nenhuma caçada. Caçando, não dá pra conseguir essa.`)}`;
+      }
+      return `<div class="cc-festa"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><img src="${figuraSkin(t.lista[Math.min(3, t.lista.length - 1)].skin)}" alt=""><div><small>Skins de ${esc(t.nome)}</small><b>Acaba em ${falta(t.ate)}</b><span>${d.dentro ? `Você tem ${tenho} de ${t.lista.length}` : `${t.lista.length} skins`}. Depois não voltam.</span></div></div>
+        ${melhores.length ? `<h3>Melhores lugares <small>${d.dentro ? 'pras que faltam' : ''}</small></h3><ol class="cc-rank">${melhores.map((h, i) => `<li><button data-caca="${esc(h.id)}" style="${fundo(h.nome)}"><i>${i + 1}</i><span class="cc-quem"><b>${esc(h.nome)}</b><small>Lv ${h.nivel} · ${h.skinFalta.map(nomeDe).join(', ')}</small><span class="cc-eles">${h.skinFalta.map((sp) => `<img class="cc-skin" src="${figuraSkin(`${sp}-${t.id}`)}" alt="">`).join('')}</span></span><span class="cc-num"><b>${n0(h.skinCada)}</b><small>vencidos por skin</small></span></button></li>`).join('')}</ol>` : d.dentro && tenho === t.lista.length ? aviso('Você já tem todas. 🎉') : ''}
+        <h3>Todas <small>toque pra ver onde caçar</small></h3><div class="cc-album">${t.lista.map((x) => `<button data-skin="${esc(x.sp)}" class="${x.tem ? 'tem' : ''}"><img src="${figuraSkin(x.skin)}" alt="" loading="lazy"><b>${esc(x.nome)}</b><small>${x.tem ? '✓ sua' : ondeDa(x.sp) ? `${ondeDa(x.sp)} ${ondeDa(x.sp) === 1 ? 'lugar' : 'lugares'}` : 'não é selvagem'}</small></button>`).join('')}</div>
+        <p class="cc-nota">Em média, 1 em ${n0(t.veste)} aparece vestido e 1 em ${n0(t.cai)} deixa a skin cair. O PokeDeck avisa quando acontecer com uma conta sua.</p>`;
+    }
+
+    // ---------- Uma caçada por dentro ----------
+    function porDentro() {
+      const h = d.cacadas.find((x) => x.id === e.dentro.id), r = e.dentro.r;
+      if (!h) return `${voltar}${aviso('Essa caçada não está mais na lista.')}`;
+      const tem = (sp) => h.novas && !h.novas.includes(sp), contra = new Map(((r && r.contra) || []).map((x) => [x.sp, x]));
+      return `${voltar}<div class="cc-capa ${classe(h.nome)}" style="${fundo(h.nome)}">${h.sps.slice(0, 4).map(([sp]) => anda(sp)).join('')}<span><b>${esc(h.nome)}</b><i>Lv ${h.nivel}</i></span></div><p class="cc-selos">${selos(h)}</p>
+        ${d.dentro && d.nivel ? `<div class="cc-fatos"><p style="--c:#ffcb3d"><b>${h.xp === null ? '–' : curto(h.xp)}</b><small>${h.fator === 0 ? 'de XP no seu nível' : 'XP/h estimado'}</small></p><p style="--c:#c78bff"><b>${h.a ? n1(h.dia.a) : 'não'}</b><small>${h.a ? 'Tier A por dia' : `nasce Tier A (só Lv ${d.aDe}+)`}</small></p>${h.recorde ? `<p style="--c:#45e39b"><b>${curto(h.recorde.xph)}</b><small>seu recorde${h.recorde.antigo ? ' de antes da 0.56' : ''}</small></p>` : h.bando ? `<p style="--c:#5fb4ff"><b>${esc(h.bando.replace('-', ' a '))}</b><small>juntos por vez</small></p>` : ''}</div>` : ''}
+        <h3>Quem aparece</h3><div class="cc-bichos">${h.sps.map(([sp, p]) => { const x = d.especies[sp], c = contra.get(sp); return `<div style="--c:${esc((d.tipos[x.tipos[0]] || {}).cor || '#888')}">${mini(sp)}<span class="cc-quem"><b>${esc(x.nome)}${h.novas ? (tem(sp) ? ' <i class="ja" title="Já está na sua Pokédex">✓</i>' : ' <i class="novo">nova</i>') : ''}${h.skins.includes(sp) ? ' <i class="skin">skin</i>' : ''}</b><span>${x.tipos.map(tipo).join('')}</span></span><span class="cc-num"><b>${p}%</b>${c ? `<small class="${c.vezes > 1 ? 'bom' : c.vezes < 1 ? 'ruim' : ''}">${esc(c.golpe)} ${c.vezes === 0.5 ? '½' : c.vezes}x</small>` : ''}</span></div>`; }).join('')}</div>
+        ${r && r.melhores && r.melhores.length ? `<h3>Quem bate mais aqui <small>dos seus</small></h3><div class="cc-meus">${r.melhores.map((m) => linhaMeu({ ...m, extra: `${n0(m.dps)} de dano/s`, lado: m.encaixe >= 1.25 ? '<em class="bom">pega forte</em>' : m.encaixe < 0.8 ? '<em class="ruim">pega fraco</em>' : '' })).join('')}</div>` : !r ? aviso('Comparando os seus pokémon...') : ''}
+        ${op.ir && op.podeIr() && !h.trava && d.dentro && h.id !== d.agora ? `<button class="cc-ir" data-ir="${esc(h.nome)}">Trocar de rota</button>` : ''}`;
+    }
+
+    // ---------- Meus pokémon: IV pra caçada e fusão ----------
+    const corNota = (n) => (n >= 80 ? '#45e39b' : n >= 60 ? '#9be15d' : n >= 40 ? '#ffcb3d' : n >= 20 ? '#ff9f5a' : '#ff6b7a');
+    const linhaMeu = (m) => `<button class="cc-meu" data-meu="${m.u}">${mini(m.sp)}<span class="cc-quem"><b>${m.sh ? '<i class="shiny">✦</i> ' : ''}${esc(m.nome)}${m.fu ? ` <i class="fu">+${m.fu}</i>` : ''}</b><small>Lv ${m.lv}${m.tier ? ` · Tier ${esc(m.tier)}` : ''}${m.noTime ? ' · no time' : ''}${m.extra ? ` · ${m.extra}` : ''}</small></span>${m.lado || ''}</button>`;
+    const ORDENS = { nota: ['Nota de caçada', (m) => m.nota ?? -1], dps: ['Dano por segundo', (m) => m.dps], soma: ['Soma dos IVs', (m) => m.soma ?? -1], lv: ['Nível', (m) => m.lv] };
+    function listaMeus() {
+      const q = limpo(e.buscaMeus), l = meus.lista.filter((m) => (!e.pares || m.par) && (!q || limpo(m.nome).includes(q) || limpo(m.especie).includes(q))).sort((a, b) => ORDENS[e.ordem][1](b) - ORDENS[e.ordem][1](a) || b.lv - a.lv);
+      return `<div class="cc-meus">${l.slice(0, e.quantosMeus).map((m) => linhaMeu({ ...m, extra: e.ordem === 'dps' ? `${n0(m.dps)} de dano/s` : m.soma === null ? '' : `IV ${m.soma} de 186`, lado: `${m.par ? '<em class="par">dá pra fundir</em>' : ''}${m.nota === null ? '' : `<span class="cc-anel" style="--c:${corNota(m.nota)};--p:${m.nota}%"><b>${m.nota}</b></span>`}` })).join('') || aviso(e.pares ? 'Você não tem dois iguais (mesma espécie, Tier e fusão) agora.' : 'Nenhum pokémon com esse nome.')}</div>${l.length > e.quantosMeus ? '<button class="cc-mais" data-maismeus>Mostrar mais</button>' : ''}`;
+    }
+    function dosMeus() {
+      if (!meus) return aviso('Lendo os seus pokémon no jogo...');
+      if (!meus.ok) return aviso(esc(meus.erro));
+      return `<p class="cc-nota">A nota de caçada vai de 0 a 100 e conta só o IV que vira dano: Velocidade e o ataque que os golpes dele usam. Defesa quase não muda nada caçando.</p><div class="cc-filtros"><input type="search" data-buscameus aria-label="Buscar pokémon" placeholder="Buscar pokémon" value="${esc(e.buscaMeus)}"><select data-ordem aria-label="Ordenar por">${Object.entries(ORDENS).map(([k, [n]]) => `<option value="${k}"${k === e.ordem ? ' selected' : ''}>${n}</option>`).join('')}</select><label class="cc-chave"><input type="checkbox" data-pares${e.pares ? ' checked' : ''}><span>Só os que dá pra fundir</span></label></div><div data-lista>${listaMeus()}</div>`;
+    }
+    function umMeu() {
+      const m = e.dentro.r;
+      if (!m) return `${voltar}${aviso('Fazendo as contas...')}`;
+      if (!m.ok) return `${voltar}${aviso(esc(m.erro))}`;
+      const f = m.fusao, cor = ((d || meus).tipos[m.tipos[0]] || {}).cor || '#888', temAlgo = f.passos.length > 0;
+      return `${voltar}<div class="cc-ficha" style="--c:${esc(cor)}"><span class="cc-pose">${anda(m.sp, m.sh)}</span><div><b>${m.sh ? '✦ ' : ''}${esc(m.nome)}${m.fu ? ` +${m.fu}` : ''}</b><small>Lv ${m.lv}${m.tier ? ` · Tier ${esc(m.tier)}` : ''}</small><span>${m.tipos.map(tipo).join('')}</span></div>${m.nota === null ? '' : `<span class="cc-anel grande" style="--c:${corNota(m.nota)};--p:${m.nota}%"><b>${m.nota}</b><small>caçada</small></span>`}</div>
+        <div class="cc-fatos"><p style="--c:#ff9f5a"><b>${n0(m.dps)}</b><small>de dano por segundo</small></p><p style="--c:#45e39b"><b>${n0(m.vida)}</b><small>de vida</small></p><p style="--c:#5fb4ff"><b>${n1(m.intervalo / 1000)} s</b><small>entre ataques</small></p></div>
+        <h3>O IV que pesa na caçada</h3><div class="cc-pesos">${m.pesos.sort((a, b) => b.pct - a.pct).map((p) => `<p class="${p.pct < 1 ? 'nada' : ''}"><span>${STATUS[p.i]}</span><i style="--p:${Math.max(3, ((p.iv || 0) / 31) * 100)}%"></i><b>${p.iv === null ? '–' : p.iv}<small> de 31</small></b><em>${p.pct < 1 ? 'quase não muda' : `vale até ${n1(p.pct)}% de dano`}</em></p>`).join('')}</div>
+        <h3>De onde vem o dano</h3><div class="cc-golpes">${m.golpes.filter((g) => g.parte > 0).sort((a, b) => b.parte - a.parte).map((g) => `<p style="--c:${esc(((d || meus).tipos[g.tipo] || {}).cor || '#888')};--p:${g.parte}%"><b>${esc(g.nome)}</b><small>${g.fisico ? 'usa Ataque' : 'usa Ataque Esp.'}</small><em>${g.parte}%</em></p>`).join('')}</div>
+        <h3>Fusão ${f.tier ? `<small>Tier ${esc(f.tier)} vai até +${f.teto}</small>` : ''}</h3>${temAlgo ? `<p class="cc-tenho">${item('dna_splicers')}<span>${f.copias ? `Você tem o equivalente a <b>${n0(f.copias)}</b> ${f.copias === 1 ? 'cópia livre' : 'cópias livres'} dele no mesmo Tier.` : 'Você não tem nenhuma cópia livre dele no mesmo Tier agora.'}${m.doces !== null && m.ouro !== null ? ` Na conta: ${n0(m.doces)} doces e ${curto(m.ouro)} PokeGold.` : ''}</span></p>
+        <div class="cc-fusao">${f.passos.map((p) => { const da = f.copias >= p.iguais && (m.doces === null || m.doces >= p.docesTotal) && (m.ouro === null || m.ouro >= p.ouroTotal); return `<div class="${da ? 'da' : ''}"><span class="cc-nivel">+${p.n}</span><span class="cc-chance" style="--p:${p.chance * 100}%"><b>${n0(p.chance * 100)}%</b><small>de chance por vez</small></span><span class="cc-ganho"><b>+${n1(p.forca)}%</b><small>de força</small></span><p><span>${item('rare_candy')}${n0(p.docesTotal)}</span><span><img class="cc-item" src="${J}/ui/ico-b/ui-moeda.png" alt="">${curto(p.ouroTotal)}</span><span>${item('poke_ball')}${n0(p.iguais)} ${p.iguais === 1 ? 'igual' : 'iguais'}</span></p></div>`; }).join('')}</div>
+        <p class="cc-nota">O custo é o total médio pra sair de +${f.tem} e chegar em cada nível, já contando as falhas. Cada tentativa gasta 10 doces e 1.000 PokeGold vezes o nível, mesmo quando falha, e os dois pokémon continuam com você. Pode sair mais barato ou mais caro, conforme a sorte.</p>` : aviso(f.tier ? `Ele já está no máximo do Tier ${esc(f.tier)}: +${f.teto}.` : 'Não consegui ler o Tier dele.')}`;
+    }
+
+    // ---------- Andamento ----------
+    function desenhar() {
+      if (!d) return;
+      if (e.dentro) return por(e.dentro.id ? porDentro() : umMeu());
+      if (e.aba === 'skins' && !d.temporada) e.aba = 'plano';
+      por(`${abas()}<div class="cc-corpo">${{ plano, todas, skins, meus: dosMeus }[e.aba]()}</div>`);
+    }
+    const topo = () => { (op.rola || el).scrollTop = 0; };
+    async function pedir(p) { try { return await op.pedir({ ...p, conta: op.conta() }); } catch (er) { return { ok: false, erro: er && er.name === 'TimeoutError' ? 'O PC demorou pra responder. Tente de novo.' : 'Não consegui falar com o PokeDeck. Tente de novo.' }; } }
+    async function carregar(novo) {
+      const minha = ++vez, conta = op.conta();
+      if (dono !== conta) { dono = conta; d = null; meus = null; e.dentro = null; por(aviso('Lendo as caçadas...')); }
+      const r = await pedir({ op: 'tela', novo: !!novo });
+      if (minha !== vez) return;
+      if (!r || !r.ok) { if (!d) por(aviso(esc((r && r.erro) || 'Não consegui ler as caçadas.'))); return; }
+      // Uma leitura que falhou no meio não apaga as contas que já estavam na tela.
+      if (!(d && d.dentro && !r.dentro && r.erro)) d = r;
+      if (e.aba === 'meus') await lerMeus(minha); else if (!digitando()) desenhar();
+    }
+    const digitando = () => el.contains(document.activeElement) && document.activeElement.matches('input[type=search], select');
+    async function lerMeus(minha = vez) { const r = await pedir({ op: 'pokemon' }); if (minha !== vez) return; if (!(meus && meus.ok && !r.ok)) meus = r; if (!digitando()) desenhar(); }
+    let ondeEstava = 0;
+    async function entrar(novo, pedido) {
+      if (!e.dentro) ondeEstava = (op.rola || el).scrollTop;
+      const antes = e.dentro; e.dentro = { ...novo, antes, r: null }; const meuDentro = e.dentro;
+      desenhar(); topo();
+      const r = await pedir(pedido);
+      if (e.dentro === meuDentro) { meuDentro.r = r; desenhar(); }
+    }
+    const lista = () => { const x = el.querySelector('[data-lista]'); if (x) { x.innerHTML = e.aba === 'todas' ? listaTodas() : listaMeus(); el.dataset.html = ''; } };
+    el.addEventListener('click', (ev) => {
+      const b = ev.target.closest('button'); if (!b || !el.contains(b)) return;
+      const x = b.dataset;
+      if (x.aba) { e.aba = x.aba; e.skin = ''; desenhar(); topo(); if (x.aba === 'meus' && !meus) lerMeus(); }
+      else if (x.meta) { e.meta = x.meta; desenhar(); }
+      else if (x.caca) entrar({ id: x.caca }, { op: 'uma', id: x.caca });
+      else if (x.meu) entrar({ u: Number(x.meu) }, { op: 'um', u: Number(x.meu) });
+      else if (x.skin) { ondeEstava = (op.rola || el).scrollTop; e.skin = x.skin; desenhar(); topo(); }
+      else if ('mais' in x) { e.quantas += PAGINA; lista(); }
+      else if ('maismeus' in x) { e.quantosMeus += PAGINA; lista(); }
+      else if (x.ir) op.ir(x.ir);
+      else if ('voltar' in x) { if (e.dentro) e.dentro = e.dentro.antes; else e.skin = ''; desenhar(); if (!e.dentro) (op.rola || el).scrollTop = ondeEstava; }
+    });
+    el.addEventListener('input', (ev) => {
+      const x = ev.target.dataset;
+      if ('busca' in x) { e.busca = ev.target.value; e.quantas = PAGINA; lista(); } else if ('buscameus' in x) { e.buscaMeus = ev.target.value; e.quantosMeus = PAGINA; lista(); }
+    });
+    el.addEventListener('change', (ev) => {
+      const x = ev.target.dataset, v = ev.target;
+      if ('clima' in x) { e.clima = v.value; e.quantas = PAGINA; lista(); } else if ('ordem' in x) { e.ordem = v.value; lista(); }
+      else if ('someu' in x) { e.soMeu = v.checked; e.quantas = PAGINA; lista(); } else if ('pares' in x) { e.pares = v.checked; lista(); }
+      else if ('pesadas' in x) { e.pesadas = v.checked; desenhar(); }
+    });
+    return { carregar, abrir: (aba) => { if (ABAS[aba]) { e.aba = aba; e.dentro = null; e.skin = ''; desenhar(); } }, estado: e };
+  }
+  return { montar };
+})();

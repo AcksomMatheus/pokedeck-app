@@ -1,0 +1,73 @@
+// Roda dentro da página do jogo e só lê: o time, o PC, as insígnias, as skins guardadas e as caçadas desta conta, pra tela
+// Caçadas (planejador, skins, nota de IV e fusão) e pra aba Tipos. Como no regras.js, acha o serviço do jogo e as funções
+// pelo formato, porque os nomes mudam a cada versão. Nada é mandado pro jogo. As contas são feitas no app (caca.js).
+module.exports = async function cacadas(pedido) {
+  const MARCA = Symbol.for('pokedeck.cacadas');
+  if (!window[MARCA]) window[MARCA] = montar();
+  try { return await window[MARCA](pedido); } catch { return { ok: false, erro: 'O jogo mudou essa parte. O PokeDeck precisa de uma atualização.' }; }
+
+  function montar() {
+    let jogo = null, cls = null, achando = null;
+    const f = {}, lidos = new Set();
+    const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
+    async function ate(cond, ms) { const fim = Date.now() + ms; for (;;) { const r = cond(); if (r) return r; if (Date.now() > fim) return null; await dorme(120); } }
+    const erro = (e) => ({ ok: false, erro: e });
+    const tenta = (g) => { try { const v = g(); return v ?? null; } catch { return null; } };
+    const numero = (v) => (Number.isFinite(v) ? v : null);
+    const textos = (l) => (Array.isArray(l) ? l.filter((x) => typeof x === 'string') : []);
+    // Só vale se uma única função servir.
+    const FORMAS = {
+      golpes: (s) => /gk:[\w$]+\.gk\}\)\.filter\(/.test(s) && /\.og\)\.slice\(0,/.test(s), // os golpes que o pokémon tem agora
+      nivel: (s) => /^function [\w$]+\(([\w$]+),([\w$]+)\)\{return \2==null\|\|!Number\.isFinite\(\2\)\?\1\.lv:Math\.max\(1,Math\.min\(\1\.lv,Math\.floor\(\2\)\)\)\}$/.test(s),
+      nome: (s) => s.length < 90 && /`move::\$\{[\w$]+\.en\}`/.test(s),
+    };
+    function olhar(mod) {
+      for (const v of new Set(Object.values(mod))) {
+        if (v && v.prototype && typeof v.prototype.pokeAction === 'function' && typeof v.prototype.dispatch === 'function') cls = v;
+        if (typeof v !== 'function') continue;
+        const s = String(v);
+        if (s.length > 1600) continue;
+        for (const k in FORMAS) if (FORMAS[k](s)) f[k] = f[k] === undefined || f[k] === v ? v : null;
+      }
+    }
+    const achar = () => achando || (achando = (async () => {
+      const urls = [...new Set(performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(location.origin) && /\.js(\?|$)/.test(u)))];
+      for (const u of urls) {
+        if (lidos.has(u)) continue;
+        let txt = ''; try { txt = await (await fetch(u, { cache: 'force-cache' })).text(); } catch { continue; }
+        lidos.add(u);
+        if (!/pokeAction\(|name:"Bulbasaur"|`move::\$\{/.test(txt)) continue;
+        try { olhar(await import(u)); } catch {}
+      }
+      if (cls && !jogo) {
+        const original = cls.prototype.dispatch;
+        const meu = function () { jogo = this; if (cls.prototype.dispatch === meu) cls.prototype.dispatch = original; return original.apply(this, arguments); };
+        cls.prototype.dispatch = meu;
+        if (!await ate(() => jogo, 15000) && cls.prototype.dispatch === meu) cls.prototype.dispatch = original;
+      }
+    })().finally(() => { achando = null; }));
+    const estado = () => (jogo ? jogo.pokeState() : null);
+
+    const golpesDe = (com) => { const l = f.golpes && tenta(() => f.golpes(com)); return Array.isArray(l) && l.length ? l.map((g) => [String(g.id), String((f.nome && tenta(() => f.nome(g))) || g.en || g.id), String(g.type), numero(g.power) || 0]) : null; };
+    // Um pokémon com o que a conta de dano precisa. "ef" é o nível que vale na caçada: não passa do nível do treinador.
+    function linha(m, nv) {
+      const ef = (f.nivel && nv !== null && tenta(() => f.nivel(m, nv))) || m.lv;
+      return { u: m.uid, sp: m.sp, n: m.nk || '', lv: m.lv, ef, iv: Array.isArray(m.iv) ? m.iv.slice(0, 6) : null, tb: numero(m.tb), tr: m.tr || '', fu: numero(m.fu) || 0, rf: numero(m.rf) || 0,
+        sh: m.sh === true, sk: typeof m.sk === 'string' ? m.sk : '', ms: m.ms != null, fv: m.fv === true, golpes: golpesDe({ ...m, lv: ef }), proprias: (Array.isArray(m.gr) && m.gr.length > 0) || (Array.isArray(m.og) && m.og.length > 0) };
+    }
+    const agora = () => tenta(() => (jogo.inHunt() ? String(jogo.instance().scenarioId) : null));
+    return async (p) => {
+      if (!estado() || !f.golpes) await achar();
+      const s = estado();
+      if (!s) return erro(jogo ? 'O jogo ainda não carregou o time dessa conta. Tente de novo em alguns segundos.' : 'Não consegui ler os dados dessa conta no jogo. Tente de novo; se continuar, o PokeDeck precisa de uma atualização.');
+      const nv = numero(tenta(() => jogo.playerStats().level)), ativo = s.party[s.active];
+      if (p.op === 'campo') return { ok: true, campo: ativo ? linha(ativo, nv) : null };
+      const catalogo = tenta(() => jogo.huntCatalog());
+      return {
+        ok: true, nivel: nv, agora: agora(), campo: ativo ? ativo.uid : null, premium: (s.premiumUntil || 0) > Date.now(), insignias: textos(s.badges), pegos: textos(s.caught), skins: textos(s.skins),
+        ouro: numero(tenta(() => jogo.myGold())), doces: numero(s.candy), fechadas: Array.isArray(catalogo) ? catalogo.filter((h) => h && h.disabled).map((h) => String(h.id)) : [],
+        time: s.party.map((m) => linha(m, nv)), caixa: s.box.map((m) => linha(m, nv)),
+      };
+    };
+  }
+};
