@@ -39,6 +39,7 @@ const { ipcRenderer, webFrame } = require('electron');
   // ---------- 0b) Consumo: o ritmo da página ----------
   // Roda no mundo da página, antes do jogo. O app diz como a conta está (na tela ou não, 🔋, 🍃, muda) e aqui a página
   // gasta só o que precisa. Nada é mandado pro jogo, e a caçada continua igual no servidor.
+  // - guia de iniciante escondido: 4 voltas por segundo em vez de uma por quadro;
   // - quadros: com um limite, os pedidos de desenho saem juntos num quadro só, e entre um e outro a página descansa;
   // - 🔋: o mapa, que ninguém vê, para de ser desenhado. De 2 em 2 s ele dá um passo num quadro de 64 x 64, pra soltar o
   //   que ficou na fila (é o jeito que o próprio jogo tem de rodar com a aba escondida);
@@ -79,13 +80,32 @@ const { ipcRenderer, webFrame } = require('electron');
       if (falta <= 0) pedido = raf(rodar);
       else espera = setTimeout(() => { espera = null; pedido = raf(rodar); }, falta);
     };
+    // O guia de iniciante do jogo roda a cada quadro pra todo mundo, mesmo escondido, e em cada volta procura botões na
+    // página inteira. Escondido, ele passa a olhar 4 vezes por segundo; quando aparece, volta ao ritmo dele.
+    const GUIA_MS = 250, GUIA_VISTO_MS = 60000;
+    const doGuia = new WeakMap(), guiaEsperando = new Map(); // função -> é do guia? | id -> espera
+    let guiaVisto = -Infinity;
+    const guiaQuieto = (cb) => {
+      if (typeof cb !== 'function') return false;
+      let sim = doGuia.get(cb);
+      if (sim === undefined) { sim = Function.prototype.toString.call(cb).includes('tutorial-hint-mode'); doGuia.set(cb, sim); }
+      if (!sim) return false;
+      const el = document.querySelector('body > .tutorial-guide');
+      if (!el || !el.hidden) guiaVisto = performance.now();
+      return performance.now() - guiaVisto > GUIA_VISTO_MS;
+    };
     window.requestAnimationFrame = function (cb) {
+      if (guiaQuieto(cb)) {
+        const id = --seq;
+        guiaEsperando.set(id, setTimeout(() => { guiaEsperando.delete(id); fila.set(id, cb); marcar(); }, GUIA_MS));
+        return id;
+      }
       if (!passo() && !fila.size) return raf(cb);
       const id = --seq; // ids negativos: não se confundem com os do navegador
       fila.set(id, cb); marcar();
       return id;
     };
-    window.cancelAnimationFrame = function (id) { if (id < 0) fila.delete(id); else caf(id); };
+    window.cancelAnimationFrame = function (id) { if (id < 0) { fila.delete(id); clearTimeout(guiaEsperando.get(id)); guiaEsperando.delete(id); } else caf(id); };
 
     // Acha uma peça do jogo nos arquivos que ele já carregou. Todos os pedidos usam a mesma leitura: cada arquivo tem até
     // 2,5 MB, e ler tudo uma vez por função enchia a memória ao abrir. `tem` olha o texto; `pega` recebe o módulo e

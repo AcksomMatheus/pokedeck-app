@@ -85,6 +85,7 @@
 #caca { display: none; flex-direction: column; padding: 0; overflow: hidden; } #caca[open] { display: flex; } #caca .r-topo { flex: none; gap: 8px; padding: 12px 8px 8px 16px; } #caca #ca-conta { flex: 0 1 auto; min-width: 0; max-width: 44%; min-height: 40px; margin-left: auto; padding: 0 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--s2); color: var(--text); font-size: 16px; }
 #ca-rola { flex: 1; min-height: 0; padding: 4px 16px calc(var(--pe) + 24px); overflow: hidden auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 #cc-entrada .ex-atalhos { margin-bottom: 18px; } #cc-entrada .ex-atalhos button { flex: 1 1 45%; }
-#page-cacadas .cc { max-width: 1240px; }
+#page-cacadas .cc { max-width: 1240px; transition: opacity .2s; } #page-cacadas .cc.relendo { opacity: .5; }
+#ca-ler { min-width: 142px; transition: background .2s; } #ca-ler i { display: inline-block; font-style: normal; } #ca-ler:disabled { opacity: 1; } #ca-ler.lendo i { animation: cc-roda .8s linear infinite; } #ca-ler.lendo { background: #2f4a8f; } #ca-ler.ok { background: #1f7a55; } #ca-ler.falhou { background: #6d2033; }
 .tp-golpe { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 14px; background: color-mix(in srgb, var(--c) 45%, #141729); font-weight: 600; font-size: 13px; } .tp-golpe b { color: #ffe08a; }
 #caca:focus { outline: none; }

@@ -226,15 +226,19 @@ window.Caca = (() => {
     }
     const topo = () => { (op.rola || el).scrollTop = 0; };
     async function pedir(p) { try { return await op.pedir({ ...p, conta: op.conta() }); } catch (er) { return { ok: false, erro: er && er.name === 'TimeoutError' ? 'O PC demorou pra responder. Tente de novo.' : 'Não consegui falar com o PokeDeck. Tente de novo.' }; } }
+    // Devolve '' quando leu, o motivo quando não deu e null quando outra leitura tomou o lugar desta.
     async function carregar(novo) {
       const minha = ++vez, conta = op.conta();
       if (dono !== conta) { dono = conta; d = null; meus = null; fo = null; foVez++; e.pra = ''; e.qualTime = 0; e.dentro = null; por(aviso('Lendo as caçadas...')); }
       const r = await pedir({ op: 'tela', novo: !!novo });
-      if (minha !== vez) return;
-      if (!r || !r.ok) { if (!d) por(aviso(esc((r && r.erro) || 'Não consegui ler as caçadas.'))); return; }
+      if (minha !== vez) return null;
+      if (!r || !r.ok) { const erro = (r && r.erro) || 'Não consegui ler as caçadas.'; if (!d) por(aviso(esc(erro))); return erro; }
       // Uma leitura que falhou no meio não apaga as contas que já estavam na tela.
       if (!(d && d.dentro && !r.dentro && r.erro)) d = r;
-      if (e.aba === 'meus') await lerMeus(minha); else if (e.aba === 'time' && !fo && !e.dentro) lerTime(); else if (!digitando()) desenhar(); else if (e.aba === 'todas' && !e.dentro) lista(); // com a busca ou um filtro em uso, só a lista muda
+      if (e.aba === 'meus') await lerMeus(minha); else if (e.aba === 'time' && (!fo || novo) && !e.dentro) await lerTime(); else if (!digitando()) desenhar(); else if (e.aba === 'todas' && !e.dentro) lista(); // com a busca ou um filtro em uso, só a lista muda
+      if (minha !== vez) return null;
+      const ruim = r.erro || (e.aba === 'time' && fo && !fo.ok && fo.erro) || (e.aba === 'meus' && meus && !meus.ok && meus.erro);
+      return ruim || (r.dentro ? '' : 'Essa conta está fora do jogo.');
     }
     const digitando = () => el.contains(document.activeElement) && document.activeElement.matches('input[type=search], select');
     async function lerMeus(minha = vez) { const r = await pedir({ op: 'pokemon' }); if (minha !== vez) return; if (!(meus && meus.ok && !r.ok)) meus = r; if (!digitando()) desenhar(); }
