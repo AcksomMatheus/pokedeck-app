@@ -217,12 +217,19 @@ window.Caca = (() => {
         <p class="cc-nota">O custo é o total médio pra sair de +${f.tem} e chegar em cada nível, já contando as falhas. Cada tentativa gasta 10 doces e 1.000 PokeGold vezes o nível, mesmo quando falha, e os dois pokémon continuam com você. Pode sair mais barato ou mais caro, conforme a sorte.</p>` : aviso(f.tier ? `Ele já está no máximo do Tier ${esc(f.tier)}: +${f.teto}.` : 'Não consegui ler o Tier dele.')}`;
     }
 
+    // ---------- De quando são os dados do jogo ----------
+    const quando = (t) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const quantos = (n, um, varios) => (n ? `${n0(n)} ${n === 1 ? um : varios}` : '');
+    const mudou = () => { const m = d.jogo && d.jogo.mudou; return m ? `<p class="cc-mudou"><b>O jogo mudou, e o PokeDeck já acompanhou.</b> ${[quantos(m.cacadas, 'caçada com pokémon trocados', 'caçadas com pokémon trocados'), quantos(m.especies, 'pokémon com status ou golpes novos', 'pokémon com status ou golpes novos')].filter(Boolean).join(' e ')}, lidos do jogo em ${quando(m.em)}.</p>` : ''; };
+    const deQuando = () => (!d.jogo ? '' : d.jogo.aproximado ? '<p class="cc-nota">O jogo mudou uma conta que o PokeDeck ainda não conhece. A lista está certa, mas a ordem e o XP/h podem ficar um pouco fora até a próxima versão do PokeDeck.</p>' : d.jogo.em ? `<p class="cc-nota">Dados do jogo de ${quando(d.jogo.em)}. Quando ele muda, o PokeDeck lê de novo sozinho.</p>` : '');
+
     // ---------- Andamento ----------
     function desenhar() {
       if (!d) return;
       if (e.dentro) return por(e.dentro.id ? porDentro() : umMeu());
       if (e.aba === 'skins' && !d.temporada) e.aba = 'plano';
-      por(`${abas()}<div class="cc-corpo">${{ plano, time: melhorTime, todas, skins, meus: dosMeus }[e.aba]()}</div>`);
+      const rota = ['plano', 'time', 'todas'].includes(e.aba);
+      por(`${abas()}<div class="cc-corpo">${rota ? mudou() : ''}${{ plano, time: melhorTime, todas, skins, meus: dosMeus }[e.aba]()}${rota ? deQuando() : ''}</div>`);
     }
     const topo = () => { (op.rola || el).scrollTop = 0; };
     async function pedir(p) { try { return await op.pedir({ ...p, conta: op.conta() }); } catch (er) { return { ok: false, erro: er && er.name === 'TimeoutError' ? 'O PC demorou pra responder. Tente de novo.' : 'Não consegui falar com o PokeDeck. Tente de novo.' }; } }

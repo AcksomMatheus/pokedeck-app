@@ -6,7 +6,10 @@
 // peso de cada uma, tamanho do bando, insígnia que abre e a tabela de referência do jogo), temporadas de skin e chance.
 // A tabela de referência de cada caçada é [desmaios com o treinador 0, 6 e 15 níveis acima, XP por hora nos mesmos casos].
 //
-// As fórmulas de dano, vida, XP por nível e fusão são as do jogo (0.56), conferidas contra as funções dele nos testes.
+// O arquivo é só o ponto de partida: com uma conta no jogo, o app lê os mesmos dados do código que ela carregou (game/dados.js,
+// dados.js) e troca os daqui por usarDados().
+//
+// As fórmulas de dano, vida, XP por nível e fusão são as do jogo (0.57), conferidas contra as funções dele nos testes.
 const D = require('./cacadas.json');
 const tipos = require('./tipos');
 const { notaDe, raridadeDe } = require('./nota');
@@ -15,9 +18,19 @@ const { criarFormacao, regrasDe, PADRAO: FORMACAO } = require('./formacao');
 
 const DO_JOGO = Object.fromEntries(tipos.TIPOS.map((t) => [t.jogo, t.id]));
 const TABELA = tipos.dados().tabela, ESPECIES = new Map(tipos.dados().especies.map((e) => [e[0], { sp: e[0], dex: e[1], nome: e[2], tipos: e[3] }]));
-// As evoluções de fora dos 151 (Crobat, Steelix...) nunca são selvagens, mas podem estar no time e no PC do jogo.
-for (const [sp, [dex, nome, ts, ...resto]] of Object.entries(FORMACAO.especies)) { D.especies[sp] = [dex, ...resto]; ESPECIES.set(sp, { sp, dex, nome, tipos: ts.map((t) => DO_JOGO[t]) }); }
-for (const [id, g] of Object.entries(FORMACAO.golpes)) D.golpes[id] = D.golpes[id] || g;
+// As evoluções de fora dos 151 (Crobat, Steelix...) podem estar no time e no PC do jogo.
+function juntarExtras() {
+  for (const [sp, [dex, nome, ts, ...resto]] of Object.entries(FORMACAO.especies)) { D.especies[sp] = [dex, ...resto]; ESPECIES.set(sp, { sp, dex, nome, tipos: ts.map((t) => DO_JOGO[t]) }); }
+  for (const [id, g] of Object.entries(FORMACAO.golpes)) D.golpes[id] = D.golpes[id] || g;
+}
+juntarExtras();
+// Troca os dados pelos que vieram do jogo, já conferidos (dados.js). O que não veio fica como estava.
+function usarDados(d) {
+  for (const k of ['especies', 'golpes', 'cacadas', 'temporadas', 'umaSkinEm', 'ritmo']) if (d[k]) D[k] = d[k];
+  if (d.extras) FORMACAO.especies = d.extras;
+  if (d.time) Object.assign(FORMACAO, d.time);
+  juntarExtras(); pontas.clear(); fracoA.clear();
+}
 const limitar = (v, a, b) => Math.max(a, Math.min(b, v));
 const mediana = (l) => { const o = [...l].sort((a, b) => a - b), m = o.length >> 1; return !o.length ? null : o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2; };
 
@@ -31,7 +44,7 @@ const doIv = (m, i) => ((m.iv ? m.iv[i] ?? 15 : 15) - 15) / 2;
 const nivelDe = (m) => m.ef || m.lv;
 const base = (sp) => { const e = D.especies[sp]; return e ? { hp: e[1], atk: e[2], def: e[3], spa: e[4], spd: e[5], spe: e[6] } : null; };
 const vida = (m) => { const b = base(m.sp); return Math.floor((Math.floor((2 * (b.hp + (m.rf || 0) * 3 + doIv(m, 0)) * nivelDe(m)) / 100) + nivelDe(m) + 10) * 6 * forca(m)); };
-const intervalo = (m) => Math.round(limitar(2700 - (base(m.sp).spe + doIv(m, 5)) * 10, 1200, 2400));
+const intervalo = (m) => Math.round(limitar(D.ritmo[0] - (base(m.sp).spe + doIv(m, 5)) * D.ritmo[1], D.ritmo[2], D.ritmo[3]));
 
 // ---------- Golpes ----------
 const RECARGA = { 1: 2, 3: 3, 8: 12 };
@@ -79,7 +92,7 @@ const dps = (m, alvo, golpes) => luta(m, alvo, golpes).dps;
 // O ritmo dos golpes anda aos pulos (cada ataque sai num múltiplo do intervalo), então a Velocidade entra pela média de
 // intervalos bem próximos: sem isso, 1 ponto a mais de IV podia baixar a nota.
 const VIZINHOS = [-80, -40, 0, 40, 80];
-const ritmo = (m, golpes) => VIZINHOS.reduce((t, d) => t + luta(m, [], golpes, limitar(intervalo(m) + d, 1200, 2400)).dps, 0) / VIZINHOS.length;
+const ritmo = (m, golpes) => VIZINHOS.reduce((t, d) => t + luta(m, [], golpes, limitar(intervalo(m) + d, D.ritmo[2], D.ritmo[3])).dps, 0) / VIZINHOS.length;
 const comIv = (m, iv) => ({ ...m, iv, tr: tierDe(m) }); // o Tier fica o dele: aqui só interessa o status
 const pontas = new Map(); // o pior e o melhor caso não mudam de um exemplar pro outro com os mesmos golpes
 function notaCaca(m) {
@@ -143,20 +156,27 @@ const PARTE_LUTANDO = 0.75; // a mesma folga que o jogo usa pros vencidos por ho
 
 function criarCaca({ pagina, account, logado, recordesDa, chaveLocal, idDoLocal, chances, buscar, anotarErro = () => {} }) {
   const lidas = new Map(); // conta -> { em, r }
-  let cacadas = Object.entries(D.cacadas).map(([id, [nome, nivel, sps, peso, bando, abre, tabela]]) => ({ id, nome, nivel, sps, peso, bando, abre, tabela }));
+  let cacadas = [], doSite = null, vistaEm = 0;
+  // Junta a lista do site, quando já veio, com a tabela de cada caçada.
+  function montar() {
+    cacadas = !doSite ? Object.entries(D.cacadas).map(([id, [nome, nivel, sps, peso, bando, abre, tabela]]) => ({ id, nome, nivel, sps, peso, bando, abre, tabela })) : doSite.map((h) => {
+      const c = D.cacadas[h.id], iguais = c && c[2].length === h.sp.length && c[2].every((sp) => h.sp.includes(sp));
+      return { id: h.id, nome: h.nome.slice(0, 80), nivel: h.lv, sps: iguais ? c[2] : h.sp, peso: iguais ? c[3] : 0, bando: c ? c[4] : '', abre: c ? c[5] : 0, tabela: c ? c[6] : [] };
+    });
+  }
+  montar();
 
   // A lista do site do jogo, sem login. Traz caçadas novas, nível e espécies que mudaram; se não vier, vale a que veio no app.
   async function atualizar() {
     const d = await buscar('/api/wiki/cacadas').catch(() => null), l = d && Array.isArray(d.cacadas) ? d.cacadas : null;
     const ok = (h) => h && typeof h.id === 'string' && /^[\w-]{1,80}$/.test(h.id) && typeof h.nome === 'string' && Number.isFinite(h.lv) && Array.isArray(h.sp) && h.sp.length && h.sp.every((sp) => ESPECIES.has(sp));
     if (!l || l.length < 50 || l.filter(ok).length < l.length * 0.9) return false;
-    cacadas = l.filter(ok).map((h) => {
-      const c = D.cacadas[h.id], iguais = c && c[2].length === h.sp.length && c[2].every((sp) => h.sp.includes(sp));
-      // O nível da lista do site às vezes difere do que a caçada usa de verdade: nas conhecidas vale o do jogo.
-      return { id: h.id, nome: h.nome.slice(0, 80), nivel: c ? c[1] : h.lv, sps: iguais ? c[2] : h.sp, peso: iguais ? c[3] : 0, bando: c ? c[4] : '', abre: c ? c[5] : 0, tabela: c ? c[6] : [] };
-    });
+    doSite = l.filter(ok); vistaEm = Date.now(); montar();
     return true;
   }
+  // Dados novos lidos do jogo: a lista e as contas passam a sair deles na próxima vez que uma tela pedir.
+  function mudouJogo(d) { usarDados(d); camposLidos.clear(); montar(); }
+  const idadeDaLista = () => Date.now() - vistaEm;
   const partes = (h) => { const t = h.peso ? h.peso.reduce((a, b) => a + b, 0) : h.sps.length; return h.sps.map((sp, i) => [sp, (h.peso ? h.peso[i] : 1) / t]); };
 
   // Uma leitura serve pra todas as telas por uns segundos.
@@ -418,7 +438,7 @@ function criarCaca({ pagina, account, logado, recordesDa, chaveLocal, idDoLocal,
   }
   const nomeDaSkin = (skin) => { const e = ESPECIES.get(spDaSkin(skin)), t = Object.keys(TEMPORADAS).find((x) => String(skin).endsWith(`-${x}`)); return `${e ? e.nome : 'pokémon'}${t ? ` de ${TEMPORADAS[t]}` : ' com skin'}`; };
   const esquecer = (id) => lidas.delete(id);
-  return { atualizar, esquecer, tela, uma, formacao, podeMontar, pokemon, umPokemon, golpesEmCampo, campo, nomeDaSkin };
+  return { atualizar, idadeDaLista, mudouJogo, esquecer, tela, uma, formacao, podeMontar, pokemon, umPokemon, golpesEmCampo, campo, nomeDaSkin };
 }
 
-module.exports = { criarCaca, D, ESPECIES, DO_JOGO, tierDe, forca, vida, intervalo, golpesDe, dano, luta, dps, naCacada, cheio, notaCaca, pesos, fusao, fatorXp, riscoDe, temporadaAgora, emPortugues };
+module.exports = { criarCaca, usarDados, D, ESPECIES, DO_JOGO, tierDe, forca, vida, intervalo, golpesDe, dano, luta, dps, naCacada, cheio, notaCaca, pesos, fusao, fatorXp, riscoDe, temporadaAgora, emPortugues };

@@ -19,6 +19,7 @@ const { criarMetas } = require('./metas');
 const { criarBestiario } = require('./bestiario');
 const { criarSorte } = require('./sorte');
 const { criarCaca } = require('./caca');
+const { criarDados } = require('./dados');
 const { criarLimpeza } = require('./limpeza');
 const { criarMini, arrumar: arrumarMini } = require('./mini');
 const { criarFeedback } = require('./feedback');
@@ -296,6 +297,7 @@ function verBomDia() {
 let win = null, tray = null, quitting = false;
 let bestiario = null; // bestiario.js
 let sorte = null; // 🍀 medidor de sorte (sorte.js)
+let dadosDoJogo = null; // o que muda com as versões do jogo: status, caçadas, golpes e regras de time (dados.js)
 let caca = null; // 🗺 caçadas, skins, IV e fusão (caca.js)
 let capturas = null, metas = null; // histórico de capturas (capturas.js) e metas (metas.js)
 let album = null;     // 📸 álbum de raros (album.js)
@@ -598,8 +600,13 @@ async function extrasDoCelular(id, pedido) {
   return r;
 }
 // 🗺 Caçadas (caca.js): a lista, o planejador, as skins, a nota de IV e a fusão. O mesmo pedido serve pro PC e pro celular.
+// Antes de responder, confere se o jogo mudou: a lista do site com mais de 10 minutos e o código que a conta carregou. Se
+// demorar, responde com o que tem, e a leitura termina por trás.
+const noMaximo = (ms, ...ps) => Promise.race([Promise.allSettled(ps), new Promise((r) => setTimeout(r, ms))]);
+const olharJogo = (conta, ja) => noMaximo(5000, account(conta) && (leituras.get(conta) || {}).logado ? dadosDoJogo.olhar(conta, ja) : null, caca.idadeDaLista() > (ja ? 30000 : 600000) ? caca.atualizar() : null);
 async function cacadasDoDeck(p) {
   const { op, conta, id, u, novo } = p && typeof p === 'object' ? p : {}, c = String(conta || '').slice(0, 20);
+  if (!['uma', 'um', 'montar', 'ir'].includes(op)) await olharJogo(c, novo === true);
   if (op === 'uma') return caca.uma(c, String(id || '').slice(0, 80));
   if (op === 'pokemon') return caca.pokemon(c, novo === true);
   if (op === 'um' && Number.isSafeInteger(u)) return caca.umPokemon(c, u);
@@ -619,7 +626,8 @@ async function cacadasDoDeck(p) {
     caca.esquecer(c);
     return r;
   }
-  return caca.tela(c, novo === true);
+  const r = await caca.tela(c, novo === true);
+  return r.ok ? { ...r, jogo: dadosDoJogo.resumo() } : r;
 }
 const golpesEmCampo = (id) => (account(id) ? caca.golpesEmCampo(id, (leituras.get(id) || {}).selvagens) : { ok: false });
 // Venda automática e evolução (game/venda.js). O resumo dos botões também é lido de minuto em minuto.
@@ -1630,6 +1638,7 @@ app.whenReady().then(() => {
     pagina: (id, pedido, prazo) => pedirExtras(id, pedido, prazo, require('./game/cacadas')), account, logado: (id) => !!(leituras.get(id) || {}).logado, recordesDa, chaveLocal, idDoLocal: sorte.idDoLocal, chances: sorte.chancesDeTier,
     buscar: (rota) => net.fetch(new URL(rota, GAME).href, { credentials: 'omit' }).then((r) => (r.ok ? r.json() : null)),
   });
+  dadosDoJogo = criarDados({ pagina: (id, pedido, prazo) => pedirExtras(id, pedido, prazo, require('./game/dados')), readJson, writeJson, anotarErro, usar: caca.mudouJogo });
   bestiario = criarBestiario({
     sorte: sorte.leitura,
     pagina: (id, pedido, prazo) => pedirExtras(id, pedido, prazo, require('./game/bestiario')), contas: () => config.accounts, account, logado: (id) => !!(leituras.get(id) || {}).logado, metas, readJson, writeJson, nomeDaEspecie,
@@ -1691,7 +1700,9 @@ app.whenReady().then(() => {
   // As chances de Tier A e S que o jogo publica (sem login). Se não vier, valem as últimas guardadas.
   const lerChances = () => net.fetch(new URL('/api/porta/captura', GAME).href, { credentials: 'omit' }).then((r) => (r.ok ? r.json() : null)).then((d) => sorte.chances(d)).catch(() => {});
   setInterval(lerChances, 6 * 3600000); setTimeout(lerChances, 8000);
-  setInterval(() => caca.atualizar(), 6 * 3600000); setTimeout(() => caca.atualizar(), 12000);
+  // As caçadas do jogo: a lista do site e, com uma conta no jogo, os números do código dele. Sem novidade, custa quase nada.
+  setInterval(() => caca.atualizar(), 30 * 60000); setTimeout(() => caca.atualizar(), 12000);
+  setInterval(() => { const a = config.accounts.find((x) => (leituras.get(x.id) || {}).logado); if (a) dadosDoJogo.olhar(a.id); }, 5 * 60000);
   setTimeout(() => capturas.podar(), 90000);
   setInterval(() => { try { vigiarPaginas(); } catch {} }, 30000);
   setInterval(() => { try { medirMemoria(); } catch {} }, 60000);

@@ -9,13 +9,15 @@
 // sorte.json (ao lado) é a tabela do jogo com o nível e os selvagens por hora de cada caçada. O que é contado fica em
 // sorte-contas.json, na pasta de dados: dias -> conta -> { v: vencidos, va e vs: vencidos onde A e S nascem,
 // e: esperados, x: apareceram, p: capturados }.
-const REFERENCIA = require('./sorte.json');
+let REFERENCIA = require('./sorte.json');
 const TIPOS = ['sh', 'a', 's'], SEMANA_H = 168, PARTE = 0.75, PREMIUM = 0.1;
 const PADRAO = { umShiny: 2556, umEm: { A: 256, S: 4096 }, sSemana: 1, aDe: 26, sDe: 41 };
 const DIAS_GUARDADOS = 400;
 const zero = () => ({ sh: 0, a: 0, s: 0 });
 const diaDe = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
+// A tabela mais nova, lida do jogo e já conferida (dados.js).
+function usarTabela(t) { REFERENCIA = t; }
 // Selvagens por hora numa caçada. Fora da tabela: a mediana das de nível parecido, como o jogo faz.
 function porHora(id, nivel) {
   if (Object.hasOwn(REFERENCIA, id)) return REFERENCIA[id][1];
@@ -160,4 +162,4 @@ function criarSorte({ readJson, writeJson, account }) {
   }
   return { vencidos, leitura, visto, captura, resumo, chances, chancesDeTier, idDoLocal, salvar, contaSaiu, apagarDe };
 }
-module.exports = { criarSorte, posicao, veredito, fatorTier, porHora, PADRAO };
+module.exports = { criarSorte, usarTabela, posicao, veredito, fatorTier, porHora, PADRAO };
