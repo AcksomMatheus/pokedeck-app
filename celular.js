@@ -299,7 +299,7 @@ function criarCelular(d) {
         return pedido ? responder(res, 200, await d.extras(String(c.conta || '').slice(0, 20), pedido)) : responder(res, 400, { erro: 'Pedido inválido.' });
       }
       // A tela Caçadas (planejador, lista, skins, IV e fusão): só leitura.
-      if (rota === '/api/caca') return ['tela', 'uma', 'pokemon', 'um', 'formacao'].includes(c.op) ? responder(res, 200, await d.caca({ op: c.op, conta: c.conta, id: c.id, u: c.u, novo: c.novo === true })) : responder(res, 400, { erro: 'Pedido inválido.' });
+      if (rota === '/api/caca') return ['tela', 'uma', 'pokemon', 'um', 'formacao', 'rotacao'].includes(c.op) ? responder(res, 200, await d.caca({ op: c.op, conta: c.conta, id: c.id, u: c.u, novo: c.novo === true })) : responder(res, 400, { erro: 'Pedido inválido.' });
       if (rota === '/api/caca/montar') return cfg().trocar ? responder(res, 200, await d.caca({ op: 'montar', conta: c.conta, u: c.u, uids: c.uids, antes: c.antes })) : responder(res, 403, { erro: 'A troca pelo celular está desligada em Ajustes, no PC.' });
       // Bestiário: ler, criar meta (só no PokeDeck) e resgatar um nível, que gasta PokeGold e por isso obedece ao Ajuste.
       if (rota.startsWith('/api/bestiario')) {
@@ -406,4 +406,4 @@ function criarCelular(d) {
   };
   return { aplicar, parar, mudar, avisar, verResumo, liberarNoWindows, qr, snapshot };
 }
-module.exports = { criarCelular, arrumar, conselho };
+module.exports = { regraOk, criarCelular, arrumar, conselho };

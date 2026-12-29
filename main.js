@@ -23,7 +23,7 @@ const { criarDados } = require('./dados');
 const { criarLimpeza } = require('./limpeza');
 const { criarMini, arrumar: arrumarMini } = require('./mini');
 const { criarFeedback } = require('./feedback');
-const { criarCelular, arrumar: arrumarCelular, conselho } = require('./celular');
+const { criarCelular, arrumar: arrumarCelular, conselho, regraOk } = require('./celular');
 
 // Jogo rodando mesmo com a janela minimizada ou escondida na bandeja.
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
@@ -606,11 +606,16 @@ const noMaximo = (ms, ...ps) => Promise.race([Promise.allSettled(ps), new Promis
 const olharJogo = (conta, ja) => noMaximo(5000, account(conta) && (leituras.get(conta) || {}).logado ? dadosDoJogo.olhar(conta, ja) : null, caca.idadeDaLista() > (ja ? 30000 : 600000) ? caca.atualizar() : null);
 async function cacadasDoDeck(p) {
   const { op, conta, id, u, novo } = p && typeof p === 'object' ? p : {}, c = String(conta || '').slice(0, 20);
-  if (!['uma', 'um', 'montar', 'ir'].includes(op)) await olharJogo(c, novo === true);
+  if (!['uma', 'um', 'montar', 'rodar', 'ir'].includes(op)) await olharJogo(c, novo === true);
   if (op === 'uma') return caca.uma(c, String(id || '').slice(0, 80));
   if (op === 'pokemon') return caca.pokemon(c, novo === true);
   if (op === 'um' && Number.isSafeInteger(u)) return caca.umPokemon(c, u);
   if (op === 'formacao') return caca.formacao(c, id ? String(id).slice(0, 80) : '', novo === true);
+  if (op === 'rotacao') return caca.rotacao(c, id ? String(id).slice(0, 80) : '', novo === true);
+  if (op === 'rodar') { // só com a confirmação da pessoa: salva os cartões de "Quem entra em campo", como a janela do jogo
+    const pedido = regraOk({ op: 'salvar-campo', cartoes: p.cartoes, antes: p.antes });
+    return pedido ? regrasDoCelular(c, pedido) : { ok: false, erro: 'Pedido inválido.' };
+  }
   if (op === 'montar') { // só com a confirmação da pessoa: os mesmos dois pedidos da janela Equipe do jogo, um de cada vez
     const lista = (l) => Array.isArray(l) && l.length > 0 && l.length <= 6 && l.every(Number.isSafeInteger);
     if (!lista(p.uids) || !lista(p.antes) || !p.uids.includes(u)) return { ok: false, erro: 'Pedido inválido.' };
@@ -1635,7 +1640,7 @@ app.whenReady().then(() => {
   metas = criarMetas({ readJson, writeJson, notify, account, contas: () => config.accounts, leituras, nomeDaEspecie, avisar: () => config.avisos.meta !== false, inicial: inicialDaMeta, mudou: pushState, bestiario: (conta, sp, nivel) => bestiario.daMeta(conta, sp, nivel), avisarBest: notifyCelular });
   sorte = criarSorte({ readJson, writeJson, account });
   caca = criarCaca({
-    pagina: (id, pedido, prazo) => pedirExtras(id, pedido, prazo, require('./game/cacadas')), account, logado: (id) => !!(leituras.get(id) || {}).logado, recordesDa, chaveLocal, idDoLocal: sorte.idDoLocal, chances: sorte.chancesDeTier,
+    pagina: (id, pedido, prazo) => pedirExtras(id, pedido, prazo, require('./game/cacadas')), campoDe: (id) => pedirExtras(id, { op: 'campo' }, 40000, regras), account, logado: (id) => !!(leituras.get(id) || {}).logado, recordesDa, chaveLocal, idDoLocal: sorte.idDoLocal, chances: sorte.chancesDeTier,
     buscar: (rota) => net.fetch(new URL(rota, GAME).href, { credentials: 'omit' }).then((r) => (r.ok ? r.json() : null)),
   });
   dadosDoJogo = criarDados({ pagina: (id, pedido, prazo) => pedirExtras(id, pedido, prazo, require('./game/dados')), readJson, writeJson, anotarErro, usar: caca.mudouJogo });

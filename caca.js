@@ -15,6 +15,7 @@ const tipos = require('./tipos');
 const { notaDe, raridadeDe } = require('./nota');
 const { porHora, fatorTier, PADRAO } = require('./sorte');
 const { criarFormacao, regrasDe, PADRAO: FORMACAO } = require('./formacao');
+const { montar: montarRotacao } = require('./rotacao');
 
 const DO_JOGO = Object.fromEntries(tipos.TIPOS.map((t) => [t.jogo, t.id]));
 const TABELA = tipos.dados().tabela, ESPECIES = new Map(tipos.dados().especies.map((e) => [e[0], { sp: e[0], dex: e[1], nome: e[2], tipos: e[3] }]));
@@ -152,9 +153,10 @@ function riscoDe(t, nivel, meu) {
   if (t.length < 6) return d >= 6 ? 'ok' : 'pesada';
   return (d >= 15 ? t[2] : d >= 6 ? Math.max(t[1], t[2]) : Math.max(t[0], t[1], t[2])) <= 20 ? 'ok' : 'pesada';
 }
+const VIDA_SELVAGEM = 7; // na caçada o selvagem tem a vida de um pokémon do nível dele, mais ou menos isto de vezes (de 6,5 a 11 na tabela do jogo)
 const PARTE_LUTANDO = 0.75; // a mesma folga que o jogo usa pros vencidos por hora (ver sorte.js)
 
-function criarCaca({ pagina, account, logado, recordesDa, chaveLocal, idDoLocal, chances, buscar, anotarErro = () => {} }) {
+function criarCaca({ pagina, campoDe, account, logado, recordesDa, chaveLocal, idDoLocal, chances, buscar, anotarErro = () => {} }) {
   const lidas = new Map(); // conta -> { em, r }
   let cacadas = [], doSite = null, vistaEm = 0;
   // Junta a lista do site, quando já veio, com a tabela de cada caçada.
@@ -392,6 +394,46 @@ function criarCaca({ pagina, account, logado, recordesDa, chaveLocal, idDoLocal,
     return m.hp === 0 ? `${resumo(m).nome} está desmaiado. Cure ele no jogo antes.` : '';
   }
 
+  // ---------- A rotação: os cartões de "Quem entra em campo" pra uma caçada ----------
+  // Só com o time de agora, porque a janela do jogo só vale pra quem está nele. Sem "qual", é a caçada onde a conta está.
+  const vidaDoSelvagem = (sp, nivel) => (Math.floor((2 * base(sp).hp * nivel) / 100) + nivel + 10) * 6 * VIDA_SELVAGEM;
+  async function rotacao(id, qual, novo) {
+    if (!account(id) || !logado(id)) return { ok: false, erro: 'Entre no jogo com essa conta pra montar a rotação dela.' };
+    const [eu, atual] = [await ler(id, novo), await campoDe(id)];
+    if (!eu.ok) return eu;
+    if (!atual.ok) return atual;
+    const h0 = cacadas.find((x) => x.id === (qual || eu.agora));
+    if (!h0) return { ok: false, semCaca: !qual, erro: qual ? 'Essa caçada não existe mais no jogo.' : 'Essa conta não está numa caçada agora. Entre numa no jogo, ou abra uma em Todas as caçadas e toque em Montar a rotação pra cá.' };
+    const v = eu.catalogo.find((x) => x.id === h0.id), h = v && v.nivel ? { ...h0, nivel: v.nivel } : h0, time = eu.time;
+    if (!time.length) return { ok: false, erro: 'Não achei o time dessa conta no jogo.' };
+    const F = criarFormacao({ regras: regrasDe(eu.regras, DO_JOGO), tiposDe: (sp) => ESPECIES.get(sp).tipos, dexDe: (sp) => ESPECIES.get(sp).dex });
+    const ps = partes(h).filter(([sp]) => base(sp)), selvagens = ps.map(([sp, peso]) => ({ sp, peso, vida: vidaDoSelvagem(sp, h.nivel) }));
+    const lutadores = time.map((m) => {
+      const golpes = golpesDe(m), passo = intervalo(m), outros = time.filter((x) => x !== m).map((x) => x.sp);
+      return { passo, golpes: golpes.map((g) => { const vezes = F.vezes([m.sp, ...outros], new Map([[DO_JOGO[g.tipo], 1]])), basico = g.id === 'tackle'; return { nome: g.nome, tipo: DO_JOGO[g.tipo], alvos: basico ? 1 : g.alvos, basico, espera: Math.max(passo, basico ? 0 : Math.round(RECARGA[g.alvos] + g.poder / 40) * 1000), bate: ps.map(([sp]) => dano(m, g, ESPECIES.get(sp).tipos) * vezes) }; }) };
+    });
+    // Quem o próprio jogo diz que cairia logo no primeiro bando fica de fora, a não ser que todos caiam.
+    const risco = await pagina(id, { op: 'risco', pedidos: time.map((m) => ({ id: h.id, u: m.u, uids: time.map((x) => x.u) })) }, 30000).catch(() => null);
+    const mortal = time.map((_, i) => !!(risco && risco.ok && risco.mortal[i])), aguenta = time.map((m, i) => !mortal[i] && m.hp !== 0);
+    const pode = aguenta.some(Boolean) ? aguenta : time.map((m) => m.hp !== 0);
+    const principal = time.findIndex((m) => m.u === eu.campo);
+    const r = await montarRotacao({ time: lutadores, selvagens, bando: h.bando, pode, principal, maxEspecies: (atual.regras && atual.regras.especies) || 12, folga });
+    if (!r) return { ok: false, erro: 'O time inteiro está desmaiado. Cure no jogo antes.' };
+    const melhorGolpe = (i, k) => { const g = lutadores[i].golpes.filter((x) => !x.basico).sort((a, b) => b.bate[k] - a.bate[k])[0] || lutadores[i].golpes[0]; return { nome: g.nome, tipo: g.tipo, vezes: naCacada(g.tipo, ESPECIES.get(ps[k][0]).tipos) }; };
+    // Os cartões do jogo: os da rotação na frente, na ordem, e o resto do time desligado.
+    const ligados = r.cartoes.map((c) => ({ uid: time[c.m].u, ...(c.contra.length ? { perto: c.contra.map((k) => ps[k][0]) } : {}) }));
+    const cartoes = [...ligados, ...atual.cartoes.filter((c) => !ligados.some((x) => x.uid === c.uid)).map((c) => ({ uid: c.uid, off: true }))];
+    const ativos = (l) => JSON.stringify(l.filter((c) => !c.off).map((c) => [c.uid, [...(c.perto || [])].sort(), c.tipos || [], c.se || []]));
+    const nomes = {}; for (const [sp] of ps) { const x = ESPECIES.get(sp); nomes[sp] = { nome: x.nome, tipos: x.tipos }; }
+    return {
+      ok: true, id: h.id, nome: emPortugues(h.nome), nivel: h.nivel, aqui: h.id === eu.agora, sps: ps.map(([sp, p]) => [sp, Math.round(p * 100)]), especies: nomes, tipos: Object.fromEntries(tipos.TIPOS.map((t) => [t.id, { nome: t.nome, cor: t.cor }])),
+      lista: r.cartoes.map((c) => ({ ...resumo(time[c.m]), tipos: ESPECIES.get(time[c.m].sp).tipos, luta: r.luta[c.m], contra: c.contra.map((k) => ({ sp: ps[k][0], golpe: melhorGolpe(c.m, k) })) })),
+      fora: time.map((m, i) => ({ m, i })).filter(({ i }) => !r.cartoes.some((c) => c.m === i)).map(({ m, i }) => ({ ...resumo(m), porque: m.hp === 0 ? 'caido' : mortal[i] ? 'fraco' : '' })),
+      sozinho: r.sozinho, ganho: r.ganho, ganhoSo: r.ganhoSo, melhorSo: resumo(time[r.melhorSo]).nome, principal: principal >= 0 ? resumo(time[principal]).nome : '', arriscado: !aguenta.some(Boolean),
+      cartoes, antes: atual.cartoes, mexe: atual.mexe, tinha: atual.cartoes.some((c) => !c.off), certo: ativos(cartoes) === ativos(atual.cartoes),
+    };
+  }
+
   // Os pokémon da conta com a nota de caçada e a fusão possível.
   async function pokemon(id, novo) {
     if (!account(id) || !logado(id)) return { ok: false, erro: 'Essa conta está fora do jogo.' };
@@ -438,7 +480,7 @@ function criarCaca({ pagina, account, logado, recordesDa, chaveLocal, idDoLocal,
   }
   const nomeDaSkin = (skin) => { const e = ESPECIES.get(spDaSkin(skin)), t = Object.keys(TEMPORADAS).find((x) => String(skin).endsWith(`-${x}`)); return `${e ? e.nome : 'pokémon'}${t ? ` de ${TEMPORADAS[t]}` : ' com skin'}`; };
   const esquecer = (id) => lidas.delete(id);
-  return { atualizar, idadeDaLista, mudouJogo, esquecer, tela, uma, formacao, podeMontar, pokemon, umPokemon, golpesEmCampo, campo, nomeDaSkin };
+  return { atualizar, idadeDaLista, mudouJogo, esquecer, tela, uma, formacao, rotacao, podeMontar, pokemon, umPokemon, golpesEmCampo, campo, nomeDaSkin };
 }
 
 module.exports = { criarCaca, usarDados, D, ESPECIES, DO_JOGO, tierDe, forca, vida, intervalo, golpesDe, dano, luta, dps, naCacada, cheio, notaCaca, pesos, fusao, fatorXp, riscoDe, temporadaAgora, emPortugues };

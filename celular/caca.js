@@ -17,12 +17,12 @@ window.Caca = (() => {
   const clima = (nome) => (CLIMAS.find(([t]) => nome.endsWith(t)) || [0, ''])[1];
   const classe = (nome) => (clima(nome) ? `cl-${clima(nome)}` : ''); // com prefixo: o painel do celular já usa .chuva e .noite
   const METAS = { xp: ['XP', 'exp_share', '#ffcb3d'], tier: ['Tier A e S', 'scope_lens', '#c78bff'], nova: ['Espécie nova', 'poke_radar', '#5fd0ff'], skin: ['Skin', 'premier_ball', '#ff7ab8'] };
-  const ABAS = { plano: ['Planejador', 'town_map', '#35c98a'], time: ['Melhor time', 'exp_share', '#ffb23d'], todas: ['Todas as caçadas', 'poke_ball', '#4d8dff'], skins: ['Skins', 'premier_ball', '#ff5fa2'], meus: ['IV e fusão', 'dna_splicers', '#a86bff'] };
+  const ABAS = { plano: ['Planejador', 'town_map', '#35c98a'], time: ['Melhor time', 'exp_share', '#ffb23d'], rota: ['Rotação', 'vs_seeker', '#ff6b5e'], todas: ['Todas as caçadas', 'poke_ball', '#4d8dff'], skins: ['Skins', 'premier_ball', '#ff5fa2'], meus: ['IV e fusão', 'dna_splicers', '#a86bff'] };
   const STATUS = ['HP', 'Ataque', 'Defesa', 'Ataque Esp.', 'Defesa Esp.', 'Velocidade'], PAGINA = 24;
 
   function montar(el, op) {
-    const e = { aba: 'plano', meta: 'xp', busca: '', clima: '', pesadas: false, soMeu: false, abertas: false, vant: '', quantas: PAGINA, skin: '', ordem: 'nota', pares: false, buscaMeus: '', quantosMeus: PAGINA, dentro: null, pra: '', qualTime: 0 };
-    let d = null, meus = null, fo = null, foVez = 0, vez = 0, dono = null;
+    const e = { aba: 'plano', meta: 'xp', busca: '', clima: '', pesadas: false, soMeu: false, abertas: false, vant: '', quantas: PAGINA, skin: '', ordem: 'nota', pares: false, buscaMeus: '', quantosMeus: PAGINA, dentro: null, pra: '', qualTime: 0, praRota: '' };
+    let d = null, meus = null, fo = null, foVez = 0, ro = null, roVez = 0, vez = 0, dono = null;
     const tipo = (t) => { const x = (d || meus).tipos[t]; return x ? `<span class="cc-tipo" style="--c:${esc(x.cor)}">${esc(x.nome)}</span>` : ''; };
     const nomeDe = (sp) => (d.especies[sp] || (d.temporada && d.temporada.lista.find((x) => x.sp === sp)) || { nome: sp }).nome;
     const doTime = (u) => d.time.find((m) => m.u === u);
@@ -142,6 +142,37 @@ window.Caca = (() => {
       if (e.aba === 'time') desenhar();
     }
 
+    // ---------- Rotação: os cartões de "Quem entra em campo", do próprio jogo, pra uma caçada ----------
+    const tipoRo = (t) => { const x = ro.tipos[t]; return x ? `<span class="cc-tipo" style="--c:${esc(x.cor)}">${esc(x.nome)}</span>` : ''; };
+    const juntar = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l[l.length - 1]}`);
+    function cartaoRota(m, i, l) {
+      const base = !m.contra.length, golpes = [...new Map(m.contra.map((c) => [c.golpe.nome, c.golpe])).values()];
+      return `<li class="${base ? 'base' : ''}" style="--c:${esc((ro.tipos[m.tipos[0]] || {}).cor || '#888')}"><i class="cc-vezdele">${i + 1}</i><span class="cc-pose">${anda(m.sp, m.sh)}</span><span class="cc-quem"><b>${m.sh ? '<i class="shiny">✦</i> ' : ''}${esc(m.nome)}</b><small>Lv ${m.lv} · luta ${m.luta < 1 ? 'menos de 1' : m.luta}% do tempo</small>${base ? `<em>${l.length > 1 ? 'Entra quando nenhum dos de cima vale' : 'Fica em campo o tempo todo'}</em>` : `<em>Entra contra</em><span class="cc-contra">${m.contra.map((c) => `<span>${mini(c.sp)}${esc(ro.especies[c.sp].nome)}</span>`).join('')}</span><small>com ${esc(juntar(golpes.map((g) => g.nome)))}</small>`}</span></li>`;
+    }
+    function rotacao() {
+      const outra = e.praRota ? '<button class="cc-voltar" data-rotapra=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Ver a da caçada de agora</button>' : '';
+      if (!ro) return '<div class="cc-pensa"><i class="cc-bola"></i><p>Simulando o seu time nessa caçada...</p></div>';
+      if (!ro.ok) return `${outra}${aviso(esc(ro.erro))}<button class="cc-mais" data-refazrota>Tentar de novo</button>`;
+      const pode = !!op.rodar && op.podeIr() && d.dentro && ro.mexe, um = ro.lista[0], mesmo = ro.sozinho && um.nome === ro.principal;
+      const ganho = ro.sozinho ? (mesmo ? `Nessa caçada não vale a pena trocar: ${esc(um.nome)} sozinho já é o mais rápido desse time.` : `Nessa caçada não vale a pena ficar trocando. ${esc(um.nome)} sozinho é o mais rápido desse time${ro.ganho > 0 ? `: <b>+${ro.ganho}% de velocidade</b> em cima de ${esc(ro.principal)}` : ''}.`)
+        : `<b>+${ro.ganho === null ? ro.ganhoSo : ro.ganho}% de velocidade</b> pra derrubar os selvagens, em cima de deixar só ${esc(ro.ganho === null ? ro.melhorSo : ro.principal)} em campo.`;
+      return `${outra}<div class="cc-capa ${classe(ro.nome)}" style="${fundo(ro.nome)}">${ro.sps.slice(0, 4).map(([sp]) => anda(sp)).join('')}<span><b>${esc(ro.nome)}</b><i>Lv ${ro.nivel}</i></span></div>
+        <p class="cc-aqui${ro.certo ? ' bom' : ''}">${ro.certo ? 'Essa rotação já está salva no jogo.' : ganho}</p>${ro.arriscado ? '<p class="cc-aqui">O jogo diz que ninguém do time aguenta essa caçada direito: eles podem desmaiar.</p>' : ''}
+        <h3>A ordem <small>o jogo lê de cima pra baixo e usa o primeiro que vale</small></h3><ol class="cc-rota">${ro.lista.map(cartaoRota).join('')}</ol>
+        ${ro.fora.length ? `<p class="cc-nota">${esc(juntar(ro.fora.map((m) => m.nome + (m.porque === 'caido' ? ' (desmaiado)' : m.porque === 'fraco' ? ' (não aguenta essa caçada)' : ''))))} ${ro.fora.length === 1 ? 'fica desligado' : 'ficam desligados'}: não ${ro.fora.length === 1 ? 'deixa' : 'deixam'} a caçada mais rápida.</p>` : ''}
+        ${pode && !ro.certo ? '<button class="cc-ir" data-rodar>Usar esta rotação</button>' : !ro.mexe ? aviso('O jogo mudou a janela Quem entra em campo. O PokeDeck precisa de uma atualização pra salvar daqui.') : ''}<button class="cc-mais" data-refazrota>Refazer a conta</button>
+        <h3>Quem aparece</h3><div class="cc-bichos">${ro.sps.map(([sp, p]) => { const x = ro.especies[sp], m = ro.lista.find((y) => y.contra.some((c) => c.sp === sp)) || ro.lista[ro.lista.length - 1]; return `<div style="--c:${esc((ro.tipos[x.tipos[0]] || {}).cor || '#888')}">${mini(sp)}<span class="cc-quem"><b>${esc(x.nome)}</b><span>${x.tipos.map(tipoRo).join('')}</span></span><span class="cc-num"><b>${p}%</b><small>${esc(m.nome)}</small></span></div>`; }).join('')}</div>
+        <details class="cc-como"><summary>De onde sai essa conta</summary><p>O PokeDeck simula centenas de bandos dessa caçada com os golpes, o nível, o Tier e os IVs do seu time, e testa quem deve entrar contra cada selvagem e em que ordem. No jogo, o cartão vale enquanto houver um desses selvagens na tela, e quem entra fica pelo menos 3 segundos: por isso às vezes compensa ter menos trocas.</p><p>É uma estimativa: o jogo não mostra onde cada selvagem aparece. Só quem está em campo ganha o XP dos pokémon, então a rotação também divide esse XP pelo time. Ela é feita pra essa caçada: em outra, ou se você trocar o time, monte de novo.</p></details>`;
+    }
+    async function lerRota(novo) {
+      const minha = ++roVez, conta = op.conta();
+      ro = null; desenhar();
+      const r = await pedir({ op: 'rotacao', id: e.praRota || undefined, novo: !!novo });
+      if (minha !== roVez || conta !== op.conta()) return;
+      ro = r || { ok: false, erro: 'Não consegui montar a rotação. Tente de novo.' };
+      if (e.aba === 'rota') desenhar();
+    }
+
     // ---------- Todas ----------
     function filtradas() {
       const q = limpo(e.busca);
@@ -184,7 +215,7 @@ window.Caca = (() => {
       if (!h) return `${voltar}${aviso('Essa caçada não está mais na lista.')}`;
       const tem = (sp) => h.novas && !h.novas.includes(sp), contra = new Map(((r && r.contra) || []).map((x) => [x.sp, x]));
       return `${voltar}<div class="cc-capa ${classe(h.nome)}" style="${fundo(h.nome)}">${h.sps.slice(0, 4).map(([sp]) => anda(sp)).join('')}<span><b>${esc(h.nome)}</b><i>Lv ${h.nivel}</i></span></div><p class="cc-selos">${selos(h)}</p>
-        <div class="cc-resumo">${tiposDela(h, 5)}${doPrincipal(h)}</div>${podeIr(h) ? `<button class="cc-ir" data-ir="${esc(h.id)}">Ir pra ${esc(h.nome)}</button>` : ''}${d.dentro && d.nivel ? `<button class="cc-mais" data-timepra="${esc(h.id)}">Montar o melhor time pra cá</button>` : ''}
+        <div class="cc-resumo">${tiposDela(h, 5)}${doPrincipal(h)}</div>${podeIr(h) ? `<button class="cc-ir" data-ir="${esc(h.id)}">Ir pra ${esc(h.nome)}</button>` : ''}${d.dentro && d.nivel ? `<button class="cc-mais" data-timepra="${esc(h.id)}">Montar o melhor time pra cá</button><button class="cc-mais" data-rotapra="${esc(h.id)}">Montar a rotação pra cá</button>` : ''}
         ${d.dentro && d.nivel ? `<div class="cc-fatos"><p style="--c:#ffcb3d"><b>${h.xp === null ? '–' : curto(h.xp)}</b><small>${h.fator === 0 ? 'de XP no seu nível' : 'XP/h estimado'}</small></p><p style="--c:#c78bff"><b>${h.a ? n1(h.dia.a) : 'não'}</b><small>${h.a ? 'Tier A por dia' : `nasce Tier A (só Lv ${d.aDe}+)`}</small></p>${h.recorde ? `<p style="--c:#45e39b"><b>${curto(h.recorde.xph)}</b><small>seu recorde${h.recorde.antigo ? ' de antes da 0.56' : ''}</small></p>` : h.bando ? `<p style="--c:#5fb4ff"><b>${esc(h.bando.replace('-', ' a '))}</b><small>juntos por vez</small></p>` : ''}</div>` : ''}
         <h3>Quem aparece</h3><div class="cc-bichos">${h.sps.map(([sp, p]) => { const x = d.especies[sp], c = contra.get(sp); return `<div style="--c:${esc((d.tipos[x.tipos[0]] || {}).cor || '#888')}">${mini(sp)}<span class="cc-quem"><b>${esc(x.nome)}${h.novas ? (tem(sp) ? ' <i class="ja" title="Já está na sua Pokédex">✓</i>' : ' <i class="novo">nova</i>') : ''}${h.skins.includes(sp) ? ' <i class="skin">skin</i>' : ''}</b><span>${x.tipos.map(tipo).join('')}</span></span><span class="cc-num"><b>${p}%</b>${c ? `<small class="${c.vezes > 1 ? 'bom' : c.vezes < 1 ? 'ruim' : ''}">${esc(c.golpe)} ${c.vezes === 0.5 ? '½' : c.vezes}x</small>` : ''}</span></div>`; }).join('')}</div>
         ${r && r.melhores && r.melhores.length ? `<h3>Quem bate mais aqui <small>dos seus</small></h3><div class="cc-meus">${r.melhores.map((m) => linhaMeu({ ...m, extra: `${n0(m.dps)} de dano/s`, lado: m.encaixe >= 1.25 ? '<em class="bom">pega forte</em>' : m.encaixe < 0.8 ? '<em class="ruim">pega fraco</em>' : '' })).join('')}</div>` : !r ? aviso('Comparando os seus pokémon...') : ''}`;
@@ -228,23 +259,23 @@ window.Caca = (() => {
       if (!d) return;
       if (e.dentro) return por(e.dentro.id ? porDentro() : umMeu());
       if (e.aba === 'skins' && !d.temporada) e.aba = 'plano';
-      const rota = ['plano', 'time', 'todas'].includes(e.aba);
-      por(`${abas()}<div class="cc-corpo">${rota ? mudou() : ''}${{ plano, time: melhorTime, todas, skins, meus: dosMeus }[e.aba]()}${rota ? deQuando() : ''}</div>`);
+      const rota = ['plano', 'time', 'rota', 'todas'].includes(e.aba);
+      por(`${abas()}<div class="cc-corpo">${rota ? mudou() : ''}${{ plano, time: melhorTime, rota: rotacao, todas, skins, meus: dosMeus }[e.aba]()}${rota ? deQuando() : ''}</div>`);
     }
     const topo = () => { (op.rola || el).scrollTop = 0; };
     async function pedir(p) { try { return await op.pedir({ ...p, conta: op.conta() }); } catch (er) { return { ok: false, erro: er && er.name === 'TimeoutError' ? 'O PC demorou pra responder. Tente de novo.' : 'Não consegui falar com o PokeDeck. Tente de novo.' }; } }
     // Devolve '' quando leu, o motivo quando não deu e null quando outra leitura tomou o lugar desta.
     async function carregar(novo) {
       const minha = ++vez, conta = op.conta();
-      if (dono !== conta) { dono = conta; d = null; meus = null; fo = null; foVez++; e.pra = ''; e.qualTime = 0; e.dentro = null; por(aviso('Lendo as caçadas...')); }
+      if (dono !== conta) { dono = conta; d = null; meus = null; fo = null; foVez++; ro = null; roVez++; e.praRota = ''; e.pra = ''; e.qualTime = 0; e.dentro = null; por(aviso('Lendo as caçadas...')); }
       const r = await pedir({ op: 'tela', novo: !!novo });
       if (minha !== vez) return null;
       if (!r || !r.ok) { const erro = (r && r.erro) || 'Não consegui ler as caçadas.'; if (!d) por(aviso(esc(erro))); return erro; }
       // Uma leitura que falhou no meio não apaga as contas que já estavam na tela.
       if (!(d && d.dentro && !r.dentro && r.erro)) d = r;
-      if (e.aba === 'meus') await lerMeus(minha); else if (e.aba === 'time' && (!fo || novo) && !e.dentro) await lerTime(); else if (!digitando()) desenhar(); else if (e.aba === 'todas' && !e.dentro) lista(); // com a busca ou um filtro em uso, só a lista muda
+      if (e.aba === 'meus') await lerMeus(minha); else if (e.aba === 'time' && (!fo || novo) && !e.dentro) await lerTime(); else if (e.aba === 'rota' && !e.dentro && !ida.open && (!ro || novo || (ro.ok && !e.praRota && r.dentro && r.agora && r.agora !== ro.id) || (!ro.ok && ro.semCaca && r.agora))) await lerRota(novo); else if (!digitando()) desenhar(); else if (e.aba === 'todas' && !e.dentro) lista(); // com a busca ou um filtro em uso, só a lista muda
       if (minha !== vez) return null;
-      const ruim = r.erro || (e.aba === 'time' && fo && !fo.ok && fo.erro) || (e.aba === 'meus' && meus && !meus.ok && meus.erro);
+      const ruim = r.erro || (e.aba === 'time' && fo && !fo.ok && fo.erro) || (e.aba === 'rota' && ro && !ro.ok && ro.erro) || (e.aba === 'meus' && meus && !meus.ok && meus.erro);
       return ruim || (r.dentro ? '' : 'Essa conta está fora do jogo.');
     }
     const digitando = () => el.contains(document.activeElement) && document.activeElement.matches('input[type=search], select');
@@ -280,12 +311,27 @@ window.Caca = (() => {
       const falha = (er) => ({ ok: false, erro: er && er.name === 'TimeoutError' ? 'O PC demorou pra responder. Confira o time no jogo antes de tentar de novo.' : 'Não consegui falar com o PokeDeck. Confira o time no jogo antes de tentar de novo.' });
       let r; try { r = await op.montar({ uids: x.time.map((m) => m.u), u: x.time[0].u, antes }); } catch (er) { r = falha(er); }
       const ok = !!(r && r.ok);
-      fo = null; foVez++; e.qualTime = 0;
+      fo = null; foVez++; ro = null; roVez++; e.qualTime = 0;
       if (ok && irJunto) { indo = null; return mudar(h, `O time já trocou. `); }
       indo = null; naIda(capa, [ok ? 'Time pronto!' : 'Não deu pra trocar', ok ? `${esc(x.time[0].nome)} está em campo.` : esc((r && r.erro) || 'O jogo não respondeu.')], '<button class="sim" data-nao>Fechar</button>', ok ? 'bom' : 'ruim');
       carregar(true);
     }
-    ida.addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b && 'timesim' in b.dataset) montarTime(ida.time, 'eir' in b.dataset); else if (b && 'sim' in b.dataset) mudar(ida.caca); else if (ev.target === ida || (b && 'nao' in b.dataset)) ida.close(); });
+    // ---------- Usar a rotação: salva os cartões do jogo, também só depois da confirmação ----------
+    function usarRota() {
+      if (!ro || !ro.ok || indo || (op.antes && !op.antes())) return;
+      ida.rota = ro;
+      naIda({ nome: ro.nome, sps: ro.lista.slice(0, 3).map((m) => [m.sp]) }, [`Usar esta rotação em ${esc(op.nome())}?`, `${ro.tinha ? 'Os cartões que você tem hoje em Quem entra em campo são trocados por estes.' : 'O PokeDeck preenche os cartões de Quem entra em campo do jogo.'} Quem troca os pokémon na caçada é o próprio jogo.${ro.aqui ? '' : ` A conta não está em ${esc(ro.nome)} agora: os cartões ficam prontos pra quando ela for.`}`], '<button data-nao>Agora não</button><button class="sim" data-rotasim>Usar</button>');
+      ida.showModal();
+    }
+    async function salvarRota(x, volta) {
+      indo = { nome: x.nome, sps: x.lista.slice(0, 3).map((m) => [m.sp]) }; const capa = indo;
+      naIda(capa, [volta ? 'Voltando como estava...' : 'Salvando a rotação...', 'O PokeDeck está pedindo ao jogo. Leva alguns segundos.'], '<i class="cc-bola"></i>');
+      let r; try { r = await op.rodar(volta ? { cartoes: x.antes, antes: x.cartoes } : { cartoes: x.cartoes, antes: x.antes }); } catch (er) { r = { ok: false, erro: er && er.name === 'TimeoutError' ? 'O PC demorou pra responder. Confira Quem entra em campo no jogo antes de tentar de novo.' : 'Não consegui falar com o PokeDeck. Tente de novo.' }; }
+      const ok = !!(r && r.ok);
+      indo = null; naIda(capa, [ok ? (volta ? 'Voltou como estava' : 'Rotação salva!') : 'Não deu pra salvar', ok ? (volta ? 'Os cartões de antes estão de volta no jogo.' : 'O jogo já troca os pokémon sozinho nessa caçada.') : esc((r && r.erro) || 'O jogo não respondeu.')], `${ok && !volta ? '<button data-rotavolta>Desfazer</button>' : ''}<button class="sim" data-nao>Fechar</button>`, ok ? 'bom' : 'ruim');
+      lerRota(true);
+    }
+    ida.addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b && 'rotasim' in b.dataset) salvarRota(ida.rota); else if (b && 'rotavolta' in b.dataset) salvarRota(ida.rota, true); else if (b && 'timesim' in b.dataset) montarTime(ida.time, 'eir' in b.dataset); else if (b && 'sim' in b.dataset) mudar(ida.caca); else if (ev.target === ida || (b && 'nao' in b.dataset)) ida.close(); });
     let ondeEstava = 0;
     async function entrar(novo, pedido) {
       if (!e.dentro) ondeEstava = (op.rola || el).scrollTop;
@@ -298,10 +344,13 @@ window.Caca = (() => {
     el.addEventListener('click', (ev) => {
       const b = ev.target.closest('button'); if (!b || !el.contains(b)) return;
       const x = b.dataset;
-      if (x.aba) { e.aba = x.aba; e.skin = ''; desenhar(); topo(); if (x.aba === 'meus' && !meus) lerMeus(); if (x.aba === 'time' && !fo) lerTime(); }
+      if (x.aba) { e.aba = x.aba; e.skin = ''; desenhar(); topo(); if (x.aba === 'meus' && !meus) lerMeus(); if (x.aba === 'time' && !fo) lerTime(); if (x.aba === 'rota' && (!ro || !ro.ok)) lerRota(); }
       else if (x.meta) { e.meta = x.meta; desenhar(); }
       else if ('timepra' in x) { e.pra = x.timepra; e.qualTime = 0; e.dentro = null; e.aba = 'time'; topo(); lerTime(); }
       else if (x.opcao) { e.qualTime = Number(x.opcao); desenhar(); topo(); }
+      else if ('rotapra' in x) { e.praRota = x.rotapra; e.dentro = null; e.aba = 'rota'; topo(); lerRota(); }
+      else if ('refazrota' in x) lerRota(true);
+      else if ('rodar' in x) usarRota();
       else if ('refazer' in x) lerTime(true);
       else if ('montar' in x) usarTime();
       else if (x.caca) entrar({ id: x.caca }, { op: 'uma', id: x.caca });
