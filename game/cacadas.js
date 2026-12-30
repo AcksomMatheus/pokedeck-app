@@ -80,7 +80,7 @@ module.exports = async function cacadas(pedido) {
       const catalogo = tenta(() => jogo.huntCatalog()), insignias = textos(s.badges);
       const caca = (h) => {
         const lv = numero(h.level), pede = f.insignia ? tenta(() => f.insignia(insignias, h.level)) : null;
-        return { id: String(h.id), nivel: lv, fechada: !!h.disabled, pede: f.insignia ? (pede ? String(pede.leader) : '') : null, mortal: f.mortal && lv !== null && Array.isArray(h.monsters) && s.party.length ? tenta(() => !!f.mortal(h.id, h.level, h.monsters.map((m) => m.name), s, nv)) : null };
+        return { id: String(h.id), nome: String(h.name || ''), sps: Array.isArray(h.monsters) ? h.monsters.map((m) => String((m && m.name) || '')) : [], raro: typeof h.rare === 'string' ? h.rare : '', nivel: lv, fechada: !!h.disabled, pede: f.insignia ? (pede ? String(pede.leader) : '') : null, mortal: f.mortal && lv !== null && Array.isArray(h.monsters) && s.party.length ? tenta(() => !!f.mortal(h.id, h.level, h.monsters.map((m) => m.name), s, nv)) : null };
       };
       return {
         ok: true, nivel: nv, regras, agora: agora(), campo: ativo ? ativo.uid : null, premium: (s.premiumUntil || 0) > Date.now(), insignias, pegos: textos(s.caught), skins: textos(s.skins),

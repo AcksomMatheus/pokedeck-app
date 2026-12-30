@@ -632,7 +632,9 @@ async function cacadasDoDeck(p) {
     return r;
   }
   const r = await caca.tela(c, novo === true);
-  return r.ok ? { ...r, jogo: dadosDoJogo.resumo() } : r;
+  if (!r.ok) return r;
+  const jogo = dadosDoJogo.resumo(), daLista = caca.mudancas(); // os pokémon trocados que vieram na lista da conta
+  return { ...r, jogo: daLista && (!jogo.mudou || daLista.em > jogo.mudou.em) ? { ...jogo, mudou: daLista } : jogo };
 }
 const golpesEmCampo = (id) => (account(id) ? caca.golpesEmCampo(id, (leituras.get(id) || {}).selvagens) : { ok: false });
 // Venda automática e evolução (game/venda.js). O resumo dos botões também é lido de minuto em minuto.
@@ -1640,6 +1642,7 @@ app.whenReady().then(() => {
   metas = criarMetas({ readJson, writeJson, notify, account, contas: () => config.accounts, leituras, nomeDaEspecie, avisar: () => config.avisos.meta !== false, inicial: inicialDaMeta, mudou: pushState, bestiario: (conta, sp, nivel) => bestiario.daMeta(conta, sp, nivel), avisarBest: notifyCelular });
   sorte = criarSorte({ readJson, writeJson, account });
   caca = criarCaca({
+    readJson, writeJson,
     pagina: (id, pedido, prazo) => pedirExtras(id, pedido, prazo, require('./game/cacadas')), campoDe: (id) => pedirExtras(id, { op: 'campo' }, 40000, regras), account, logado: (id) => !!(leituras.get(id) || {}).logado, recordesDa, chaveLocal, idDoLocal: sorte.idDoLocal, chances: sorte.chancesDeTier,
     buscar: (rota) => net.fetch(new URL(rota, GAME).href, { credentials: 'omit' }).then((r) => (r.ok ? r.json() : null)),
   });

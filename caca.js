@@ -156,11 +156,41 @@ function riscoDe(t, nivel, meu) {
 const VIDA_SELVAGEM = 7; // na caçada o selvagem tem a vida de um pokémon do nível dele, mais ou menos isto de vezes (de 6,5 a 11 na tabela do jogo)
 const PARTE_LUTANDO = 0.75; // a mesma folga que o jogo usa pros vencidos por hora (ver sorte.js)
 
-function criarCaca({ pagina, campoDe, account, logado, recordesDa, chaveLocal, idDoLocal, chances, buscar, anotarErro = () => {} }) {
+// O nome que o jogo mostra ("Mr. Mime", "Nidoran♀") vira o id da espécie; o que já é id fica igual.
+const especieDe = (nome) => nome.toLowerCase().replace(/♀/g, '_f').replace(/♂/g, '_m').replace(/['’.]/g, '').replace(/[^a-z0-9_]+/g, '_');
+const mesmas = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+
+function criarCaca({ readJson = (_n, d) => d, writeJson = () => {}, pagina, campoDe, account, logado, recordesDa, chaveLocal, idDoLocal, chances, buscar, anotarErro = () => {} }) {
   const lidas = new Map(); // conta -> { em, r }
   let cacadas = [], doSite = null, vistaEm = 0;
-  // Junta a lista do site, quando já veio, com a tabela de cada caçada.
+  // A lista que o servidor manda pra conta é a que vale na caçada; a do site e a do código do jogo podem ficar pra trás.
+  // Guardada, ela também serve pra abrir o app fora do jogo, até o site mudar. { em, site, hunts: { id: [nome, nivel, sps] } }
+  const ARQUIVO = 'cacadas-da-conta.json', retrato = () => (doSite ? JSON.stringify(doSite.map((h) => [h.id, h.lv, [...h.sp].sort()]).sort((a, b) => (a[0] < b[0] ? -1 : 1))) : '');
+  const guardada = readJson(ARQUIVO, {}), boa = (x) => Array.isArray(x) && typeof x[0] === 'string' && Number.isFinite(x[1]) && Array.isArray(x[2]) && x[2].length > 0 && x[2].every((sp) => ESPECIES.has(sp));
+  let daConta = guardada.hunts && typeof guardada.hunts === 'object' && Object.values(guardada.hunts).every(boa) ? { em: Number(guardada.em) || 0, site: String(guardada.site || ''), hunts: guardada.hunts } : null, mudou = null;
   function montar() {
+    daLista();
+    if (!daConta) return;
+    const vistas = new Set();
+    cacadas = cacadas.map((h) => { const v = daConta.hunts[h.id]; vistas.add(h.id); return !v ? h : mesmas(v[2], h.sps) ? { ...h, nivel: v[1] } : { ...h, nivel: v[1], sps: v[2], peso: pesoDe(v) }; });
+    for (const [id, [nome, nivel, sps]] of Object.entries(daConta.hunts)) if (!vistas.has(id)) cacadas.push({ id, nome, nivel, sps, peso: pesoDe(daConta.hunts[id]), bando: '', abre: 0, tabela: [] });
+  }
+  // O servidor não diz quanto aparece de cada um, só qual é o raro: ele fica com 5%, como nas caçadas conhecidas, e os outros dividem o resto.
+  const pesoDe = ([, , sps, raro]) => (raro && sps.length > 1 ? sps.map((sp) => (sp === raro ? 5 : 95 / (sps.length - 1))) : 0);
+  function usarDaConta(catalogo) {
+    const hunts = {};
+    for (const h of catalogo || []) { const raro = especieDe(h.raro || ''), sps = [...new Set([...(h.sps || []).map(especieDe), ...(raro ? [raro] : [])])], x = [String(h.nome || '').slice(0, 80), h.nivel, sps, raro]; if (/^[\w-]{1,80}$/.test(h.id) && x[0] && boa(x)) hunts[h.id] = x; }
+    if (Object.keys(hunts).length < 50) return; // ainda carregando, ou o jogo mudou o formato
+    const site = retrato();
+    if (daConta && daConta.site === site && JSON.stringify(daConta.hunts) === JSON.stringify(hunts)) return;
+    const antes = new Map(cacadas.map((h) => [h.id, h.sps]));
+    daConta = { em: Date.now(), site, hunts }; montar();
+    const n = cacadas.filter((h) => !antes.has(h.id) || !mesmas(antes.get(h.id), h.sps)).length;
+    if (n) mudou = { em: Date.now(), cacadas: n, especies: 0 };
+    writeJson(ARQUIVO, daConta, 0);
+  }
+  // Junta a lista do site, quando já veio, com a tabela de cada caçada.
+  function daLista() {
     cacadas = !doSite ? Object.entries(D.cacadas).map(([id, [nome, nivel, sps, peso, bando, abre, tabela]]) => ({ id, nome, nivel, sps, peso, bando, abre, tabela })) : doSite.map((h) => {
       const c = D.cacadas[h.id], iguais = c && c[2].length === h.sp.length && c[2].every((sp) => h.sp.includes(sp));
       return { id: h.id, nome: h.nome.slice(0, 80), nivel: h.lv, sps: iguais ? c[2] : h.sp, peso: iguais ? c[3] : 0, bando: c ? c[4] : '', abre: c ? c[5] : 0, tabela: c ? c[6] : [] };
@@ -173,7 +203,10 @@ function criarCaca({ pagina, campoDe, account, logado, recordesDa, chaveLocal, i
     const d = await buscar('/api/wiki/cacadas').catch(() => null), l = d && Array.isArray(d.cacadas) ? d.cacadas : null;
     const ok = (h) => h && typeof h.id === 'string' && /^[\w-]{1,80}$/.test(h.id) && typeof h.nome === 'string' && Number.isFinite(h.lv) && Array.isArray(h.sp) && h.sp.length && h.sp.every((sp) => ESPECIES.has(sp));
     if (!l || l.length < 50 || l.filter(ok).length < l.length * 0.9) return false;
-    doSite = l.filter(ok); vistaEm = Date.now(); montar();
+    doSite = l.filter(ok); vistaEm = Date.now();
+    // O site mudou depois da última leitura da conta: até a próxima leitura, o dele é o mais novo.
+    if (daConta && daConta.site && daConta.site !== retrato()) daConta = null;
+    montar();
     return true;
   }
   // Dados novos lidos do jogo: a lista e as contas passam a sair deles na próxima vez que uma tela pedir.
@@ -188,6 +221,7 @@ function criarCaca({ pagina, campoDe, account, logado, recordesDa, chaveLocal, i
     const r = await pagina(id, { op: 'ler' }, 30000);
     if (r.ok) {
       const serve = (m) => D.especies[m.sp] && ESPECIES.has(m.sp) && m.lv > 0;
+      usarDaConta(r.catalogo);
       r.noJogo = r.time.map((m) => m.u); // o time inteiro, até quem não entra nas contas
       r.time = r.time.filter(serve).map((m) => ({ ...m, noTime: true })); r.caixa = r.caixa.filter(serve); r.todos = [...r.time, ...r.caixa];
       lidas.set(id, { em: Date.now(), r });
@@ -281,7 +315,7 @@ function criarCaca({ pagina, campoDe, account, logado, recordesDa, chaveLocal, i
 
   // Uma caçada por dentro: quem da conta bate mais nela (time e PC) e como o melhor do time se sai em cada espécie.
   async function uma(id, qual) {
-    const h = cacadas.find((x) => x.id === qual), eu = account(id) && logado(id) ? await ler(id) : null;
+    const eu = account(id) && logado(id) ? await ler(id) : null, h = cacadas.find((x) => x.id === qual);
     if (!h) return { ok: false, erro: 'Essa caçada não existe mais no jogo.' };
     if (!eu || !eu.ok) return { ok: true, melhores: [], contra: [] };
     const memo = memos(), l = eu.todos.map((m) => ({ m, ...contra(m, h, memo(m)) })).sort((a, b) => b.dps - a.dps), dele = l.find((x) => x.m.noTime);
@@ -480,7 +514,7 @@ function criarCaca({ pagina, campoDe, account, logado, recordesDa, chaveLocal, i
   }
   const nomeDaSkin = (skin) => { const e = ESPECIES.get(spDaSkin(skin)), t = Object.keys(TEMPORADAS).find((x) => String(skin).endsWith(`-${x}`)); return `${e ? e.nome : 'pokémon'}${t ? ` de ${TEMPORADAS[t]}` : ' com skin'}`; };
   const esquecer = (id) => lidas.delete(id);
-  return { atualizar, idadeDaLista, mudouJogo, esquecer, tela, uma, formacao, rotacao, podeMontar, pokemon, umPokemon, golpesEmCampo, campo, nomeDaSkin };
+  return { atualizar, mudancas: () => mudou, idadeDaLista, mudouJogo, esquecer, tela, uma, formacao, rotacao, podeMontar, pokemon, umPokemon, golpesEmCampo, campo, nomeDaSkin };
 }
 
 module.exports = { criarCaca, usarDados, D, ESPECIES, DO_JOGO, tierDe, forca, vida, intervalo, golpesDe, dano, luta, dps, naCacada, cheio, notaCaca, pesos, fusao, fatorXp, riscoDe, temporadaAgora, emPortugues };
